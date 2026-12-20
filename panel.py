@@ -1,5 +1,6 @@
 import tkinter as tk
 from collections import deque
+from style import Pill, paper, berry, ink, face as ui_font, roundbox
 from core import cv2,F,D,A
 
 class Panel:
@@ -9,17 +10,18 @@ class Panel:
         w.withdraw()
         w.overrideredirect(True)
         w.attributes('-topmost',True)
-        w.configure(bg='#183e43',padx=4,pady=4)
+        w.configure(bg=paper,padx=7,pady=6)
         self.canvas=c=tk.Canvas(w,width=320,height=240,bg='#15212a',highlightthickness=0)
         c.pack()
-        bar=tk.Frame(w,bg='#183e43')
-        bar.pack(fill='x')
+        bar=tk.Frame(w,bg=paper)
+        bar.pack(fill='x',pady=3)
         self.trace=tk.BooleanVar(value=False)
-        tk.Checkbutton(bar,text='显示轨迹',variable=self.trace,bg='#183e43',fg='white',selectcolor='#136856',activebackground='#183e43',activeforeground='white').pack(side='left')
-        tk.Button(bar,text='收起预览',command=hide,relief='flat',bg='#c2f6e3').pack(side='right')
-        tk.Button(bar,text='校准正视',command=lambda:calibrate(False),relief='flat',bg='#c2f6e3').pack(side='left',padx=4)
-        tk.Button(bar,text='校准低头',command=lambda:calibrate(True),relief='flat',bg='#c2f6e3').pack(side='left')
-        self.hint=tk.Label(w,text='本地识别 · 不录像',bg='#183e43',fg='#a6dcd2')
+        tk.Checkbutton(bar,text='显示轨迹',variable=self.trace,bg=paper,fg=ink,selectcolor='white',
+                       font=ui_font(12),activebackground=paper,cursor='hand2').pack(side='left')
+        Pill(bar,'收起预览',hide,True,w=76,h=30).pack(side='right')
+        Pill(bar,'校准正视',lambda:calibrate(False),w=76,h=30).pack(side='left',padx=2)
+        Pill(bar,'校准低头',lambda:calibrate(True),w=76,h=30).pack(side='left')
+        self.hint=tk.Label(w,text='本地识别 · 不录像',bg=paper,fg=berry,font=ui_font(12))
         self.hint.pack()
         self.points=deque(maxlen=20)
         self.visible=False
@@ -75,5 +77,5 @@ class Panel:
         if raw in (F,D,A):label+='  ·  '+('已确认' if state==raw else '确认中')
         if nodding and raw==D:label+=' · 低头'
         if face is None and raw==D:label+=' · 检测到人体'
-        c.create_rectangle(5,5,218,33,fill='#13262f',outline='')
-        c.create_text(12,19,anchor='w',text=label,fill='#ffbd87' if raw==D else '#afffea',font=('Microsoft YaHei UI',10,'bold'))
+        roundbox(c,6,6,26+len(label)*14,34,12,ink)
+        c.create_text(12,19,anchor='w',text=label,fill='#ffb2cc' if raw==D else '#fff4f7',font=('Microsoft YaHei UI',10,'bold'))

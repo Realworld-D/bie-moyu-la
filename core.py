@@ -152,24 +152,28 @@ def camera(stop,box,index,backend):
 def capture(stop,box,index,backend):
     cap=None
     try:
+        cv2.setNumThreads(2)
         net=detector()
-        presence=Presence()
+        presence=None
         cap=cv2.VideoCapture(index,backend)
         if not cap.isOpened():raise RuntimeError()
         while not stop.is_set():
+            started=time.monotonic()
             ok,img=cap.read()
             if not ok: raise RuntimeError()
             img=cv2.resize(img,(320,240))
             faces=net.detect(img)[1]
             face=None if faces is None else max(faces,key=lambda f:f[2]*f[3])
             if face is None:
+                if presence is None:presence=Presence()
                 raw=D if presence.check(img,time.monotonic()) else A
             else:
-                presence.present=True
-                presence.next_check=0
+                if presence is not None:
+                    presence.present=True
+                    presence.next_check=0
                 raw=pose(face)
             box[0]=(time.monotonic(),raw,img,face)
-            stop.wait(.055)
+            stop.wait(max(0,.1-(time.monotonic()-started)))
     except Exception:
         box[0]=(time.monotonic(),'摄像头不可用',None,None)
     finally:

@@ -1,19 +1,21 @@
 import os,sys,json,ctypes,tkinter as tk
 from tkinter import messagebox,filedialog,ttk
+# Tiny landmark arrays don't benefit from a per-core BLAS thread pool.
+os.environ['OPENBLAS_NUM_THREADS']='1'
 from core import *
-from pet import pet,ink
+from pet import pet
+from style import Pill as button, paper as bg, berry as green, ink, muted, face as ui_font, roundbox, header, roles, timing
 from panel import Panel
 import numpy as np
 
 def clock(v):
     v=int(v)
     return '%02d:%02d:%02d'%(v//3600,v//60%60,v%60)
-bg='#f8f6f1'
-green='#136856'
 font='Microsoft YaHei UI'
+benchmarking='--benchmark' in sys.argv
 test='--test' in sys.argv
 path=Path(os.environ['LOCALAPPDATA'])/'MoyuTimer'/'today.json'
-try: data=json.loads(path.read_text('utf8')) if not test else {}
+try: data=json.loads(path.read_text('utf8')) if not (test or benchmarking) else {}
 except Exception: data={}
 cfg={**defaults,**data.get('cfg',{})}
 downs=cfg.setdefault('down_examples',{})
@@ -23,7 +25,7 @@ timer=Timer(cfg,data)
 def today(): return datetime.date.today().isoformat()
 timer.tick(time.monotonic(),today(),None)
 def save():
-    if test:return
+    if test or benchmarking:return
     path.parent.mkdir(exist_ok=True)
     temp=path.with_suffix('.tmp')
     temp.write_text(json.dumps(dict(day=timer.day,total=timer.total,cfg=cfg)),'utf8')
@@ -33,7 +35,7 @@ ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Moyu.Timer.Deskto
 root=tk.Tk()
 root.iconbitmap(default=str(Path(__file__).with_name('moyu.ico')))
 root.title('别摸鱼啦')
-root.configure(bg=bg,padx=22,pady=14)
+root.configure(bg=bg,padx=0,pady=5)
 root.resizable(False,False)
 win=tk.Toplevel(root)
 win.withdraw()
@@ -72,44 +74,19 @@ def close():
 root.protocol('WM_DELETE_WINDOW',close)
 c.bind('<Button-3>',settings)
 c.bind('<Double-Button-1>',settings)
-def button(parent,title,fn,primary=False):
-    return tk.Button(parent,text=title,command=fn,font=(font,10,'bold'),bg=green if primary else '#e6ebe6',fg='white' if primary else ink,relief='flat',padx=10,pady=6,cursor='hand2')
 def label(parent,title,size=10,col=ink):
-    return tk.Label(parent,text=title,bg=bg,fg=col,font=(font,size,'bold'))
+    return tk.Label(parent,text=title,bg=bg,fg=col,font=ui_font(size+3,size>9))
 def row():
     f=tk.Frame(root,bg=bg)
-    f.pack(fill='x',pady=3)
+    f.pack(fill='x',padx=18,pady=3)
     return f
-label(root,'别摸鱼啦',18).pack(anchor='w')
-stats=label(root,'',10,green)
-stats.pack(anchor='w',pady=5)
-pick=row()
+stats=header(root)
 choice=tk.IntVar(value=cfg['pet'])
-cards=[]
-def select(i):
-    choice.set(i)
-    for j,v in enumerate(cards): v.config(highlightbackground=green if j==i else '#ece8df')
-for i,title in enumerate(role_names):
-    v=tk.Canvas(pick,width=178,height=213,bg='white',highlightthickness=2,cursor='hand2')
-    v.pack(side='left',padx=4,expand=True,fill='x')
-    cards.append(v)
-    v.bind('<Button-1>',lambda e,i=i:select(i))
-    pet(v,89,91,i,F,0.14)
-    v.create_text(89,194,text=title,fill=ink,font=(font,10,'bold'))
-select(choice.get())
-fields=[]
-f=row()
-for j,title in enumerate(['状态','持续几秒算入','判定后几秒提醒']):
-    label(f,title,9,green).grid(row=0,column=j,padx=11)
-for i,title in enumerate(['走神','离开'],1):
-    label(f,title).grid(row=i,column=0)
-    for j,k in enumerate(['confirm','delay'],1):
-        val=tk.StringVar(value=str(cfg[k][i]))
-        tk.Spinbox(f,from_=1 if j==1 else 0,to=86400,textvariable=val,width=9,font=(font,11),justify='center').grid(row=i,column=j,pady=4)
-        fields.append((k,i,val))
+roles(root,choice,role_names)
+fields=timing(root,cfg)
 f=row()
 sound=tk.BooleanVar(value=cfg['sound'])
-tk.Checkbutton(f,text='开启声音',variable=sound,bg=bg,font=(font,10)).pack(side='left')
+tk.Checkbutton(f,text='开启声音',variable=sound,bg=bg,activebackground=bg,selectcolor='white',fg=ink,font=ui_font(14),cursor='hand2').pack(side='left')
 def audio_settings():
     dialog=tk.Toplevel(root)
     selected=choice.get()
@@ -155,12 +132,12 @@ def audio_settings():
     label(dialog,'切换角色后可单独设置。自选音频最多播放 10 秒。',9).pack(anchor='w')
     label(dialog,'移动或删除音频后将使用角色原声。',9).pack(anchor='w')
     button(dialog,'完成',dialog.destroy,True).pack(fill='x',pady=6)
-button(f,'设置提示音',audio_settings).pack(side='left',padx=3)
+button(f,'设置提示音',audio_settings,w=114).pack(side='right')
 camera_row=row()
 scan_cancel=threading.Event()
 devices=[]
-device_box=ttk.Combobox(camera_row,state='readonly',width=27,font=(font,10))
-scan_status=label(camera_row,'尚未检测',9,'#696576')
+device_box=ttk.Combobox(camera_row,state='readonly',width=24,font=ui_font(13,False))
+scan_status=label(camera_row,'尚未检测',9,muted)
 def display_devices(items,reason):
     devices[:]=items
     device_box.pack_forget()
@@ -192,7 +169,7 @@ def scan(auto_start=False):
             messagebox.showinfo('选择摄像头','请选择要使用的摄像头，再点击开始监督。')
     threading.Thread(target=worker,daemon=True).start()
     poll()
-detect_button=button(camera_row,'检测摄像头',scan)
+detect_button=button(camera_row,'检测摄像头',scan,w=114)
 detect_button.pack(side='left')
 scan_status.pack(side='left',padx=6)
 def apply():
@@ -223,7 +200,7 @@ def start(preview=False):
 def show(s):
     box[0]=(time.monotonic(),s,None,None)
     if s!=F and cfg['sound']:play(s,cfg['pet'],role_audio(cfg,cfg['pet']))
-bar=tk.Frame(win,bg=ink)
+bar=tk.Frame(win,bg=key)
 for s in [F,D,A]:
     button(bar,s,lambda s=s:show(s)).pack(side='left')
 button(bar,'返回',settings,True).pack(side='left')
@@ -239,14 +216,13 @@ def live():
     bar.place_forget()
     start()
 f=row()
-demo_button=button(f,'  演示动作与声音  ',preview)
-demo_button.pack(side='left',fill='x',expand=True,padx=3)
-start_button=button(f,'   开始监督   ',live,True)
-start_button.pack(side='right',fill='x',expand=True,padx=3)
-label(root,'检测时短暂读取画面 · 本地识别 · 不保存画面',9,'#696576').pack(pady=3)
-label(root,'拖动桌宠移动，右键或双击暂停并返回设置',9,'#696576').pack()
-label(root,'创作者：@真界realworld',9,green).pack(pady=(4,0))
-controls=tk.Frame(win,bg=ink)
+demo_button=button(f,'演示动作与声音',preview,w=160,h=44)
+demo_button.pack(side='left',padx=(0,8))
+start_button=button(f,'开始监督   ›',live,True,w=230,h=44)
+start_button.pack(side='right',fill='x',expand=True)
+label(root,'本地识别，不保存画面    ·    右键桌宠可暂停并返回',9,muted).pack(pady=(3,0))
+label(root,'创作者：@真界realworld',9,green).pack(pady=(0,3))
+controls=tk.Frame(win,bg=key)
 def toggle_preview():
     panel.toggle(not panel.visible)
     view.config(text='收起预览' if panel.visible else '打开预览')
@@ -323,9 +299,9 @@ def toggle_camera():
     if not turning_on and cfg['sound']:
         selected=cfg['pet']
         play(A,selected,role_audio(cfg,selected))
-switch=button(controls,'开启摄像头',toggle_camera,True)
+switch=button(controls,'开启摄像头',toggle_camera,True,w=112)
 switch.pack(side='left')
-view=button(controls,'打开预览',toggle_preview)
+view=button(controls,'打开预览',toggle_preview,w=104)
 view.pack(side='left')
 saved=0
 def loop():
@@ -334,7 +310,7 @@ def loop():
     stamp,raw,img,face=box[0]
     if win.state()=='withdrawn':
         timer.tick(now,today(),None)
-        stats.config(text='今日    '+'    '.join(a+' '+clock(b) for a,b in zip([F,D,A],timer.total)))
+        stats([clock(b) for b in timer.total])
     else:
         if not demo:
             if stop is not None and now-stamp>4 and raw!='摄像头不可用':
@@ -363,14 +339,18 @@ def loop():
             elif playback and timer.alerted:msg=state+' · 提示音已播放'
         c.delete('all')
         pet(c,122,91,cfg['pet'],'已暂停' if raw=='已暂停' else None if judging else state,now)
-        c.create_rectangle(4,182,240,241,fill=ink,outline='')
-        c.create_text(122,198,text=('演示 · ' if demo else '')+msg,fill='#ffbc8c' if state==D else '#acf1d9',font=(font,11,'bold'))
-        c.create_text(122,224,text='专注 '+clock(timer.total[0])+'    走神 '+clock(timer.total[1]),fill='white',font=(font,9))
+        roundbox(c,4,181,240,241 if demo else 263,19,bg,'#f4bbce',2)
+        c.create_text(122,198,text=('演示 · ' if demo else '')+msg,fill=green if state==D else '#705890',font=ui_font(15))
+        c.create_text(122,222,text='专注 '+clock(timer.total[0])+'    走神 '+clock(timer.total[1]),fill=ink,font=ui_font(13))
         if not demo:
-            c.create_rectangle(28,241,216,264,fill='#51485c',outline='')
-            c.create_text(122,252,text='离开 '+clock(timer.total[2])+'  ·  右键暂停',fill='white',font=(font,9))
-    root.after(70,loop)
-if test:
+            c.create_line(25,235,219,235,fill='#eed9df')
+            c.create_text(122,248,text='离开 '+clock(timer.total[2])+'    ·    右键暂停',fill=muted,font=ui_font(12,False))
+    root.after(300 if win.state()=='withdrawn' else 85,loop)
+if benchmarking:
+    import benchmark
+    loop()
+    benchmark.run(sys.modules[__name__])
+elif test:
     detector().detect(np.zeros((240,320,3),np.uint8))
     assert not Presence().check(np.zeros((240,320,3),np.uint8),1)
     if len(sys.argv)>3:assert decode(sys.argv[3])[:4]==b'RIFF'

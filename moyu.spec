@@ -8,7 +8,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=cam_libs,
-    datas=cam_data+[('LICENSE-camera.txt','.'),('face.onnx', '.'),('roles','roles'),('voices','voices'),('poses','poses'),('person.onnx','.'),('LICENSE-PPHumanSeg.txt','.'),('LICENSE-miniaudio.txt','.'),('moyu.ico','.'),('LICENSE-YuNet.txt','.')],
+    datas=cam_data+[('LICENSE-camera.txt','.'),('face.onnx', '.'),('voices','voices'),('poses','poses'),('person.onnx','.'),('LICENSE-PPHumanSeg.txt','.'),('LICENSE-miniaudio.txt','.'),('moyu.ico','.'),('LICENSE-YuNet.txt','.')],
     hiddenimports=['_cffi_backend'],
     hookspath=[],
     hooksconfig={},
@@ -17,6 +17,8 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# Camera input uses DirectShow / Media Foundation. No ffmpeg video-file reader.
+a.binaries=[entry for entry in a.binaries if 'opencv_videoio_ffmpeg' not in entry[0].lower()]
 pyz = PYZ(a.pure)
 
 exe = EXE(

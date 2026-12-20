@@ -32,9 +32,20 @@ python -m venv .venv
 
 生成的单文件程序位于 `dist\别摸鱼啦.exe`。模拟测试成功时会写入内容为 OK 的 smoke.txt，不使用真实摄像头。
 
+## 离线性能测试
+
+用同一 Python 环境安装 psutil 后，在项目目录运行以下命令。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install psutil
+.\.venv\Scripts\python.exe measure.py .\dist\别摸鱼啦.exe .\build\perf.json
+```
+
+测试约 46 秒。用自带角色图和空画面代替摄像头，实际运行人脸和人体模型。窗口透明、静音，不读写用户统计。输出 start 是启动秒数，size 是文件字节数。每个场景数组依次是整机 CPU 占比（%）、平均工作集、采样峰值工作集和平均私有提交量（后三项均为 MiB）。模拟结果不含实际摄像头驱动和屏幕合成的额外开销。
+
 ## 文件说明
 
-- main.py 管理窗口、设置和计时刷新。panel.py 绘制实时预览和轨迹。
+- style.py 定义角色卡片、统计区和按钮。main.py 管理窗口、设置和计时刷新。panel.py 绘制实时预览和轨迹。
 - core.py 包含状态判定、计时、音效和本地人脸检测。face.onnx 来自 OpenCV Zoo 的 YuNet，许可见 LICENSE-YuNet.txt。
 - pet.py 使用 poses 中的八张生成图表现专注、走神、离开和暂停。0–2 为 Doro，3–5 为咕嘎，6 和 7 分别是两只桌宠的疑问表情。正在判断和暂停使用同一疑问表情，仅关摄像头时显示「人呢？」。
 - voices 目录包含从用户视频中分离的角色原声，单声道 PCM WAV，44.1 kHz。文件名前缀 doro 和 guga 代表角色，后缀 distracted 和 away 分别对应走神与离开。个人选择的音频和原视频不入库。
