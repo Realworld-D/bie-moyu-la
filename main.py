@@ -1,5 +1,5 @@
 import os,sys,json,ctypes,tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox,filedialog
 from core import *
 from pet import pet,ink
 from panel import Panel
@@ -16,6 +16,8 @@ path=Path(os.environ['LOCALAPPDATA'])/'MoyuTimer'/'today.json'
 try: data=json.loads(path.read_text('utf8')) if not test else {}
 except Exception: data={}
 cfg={**defaults,**data.get('cfg',{})}
+sounds=cfg.setdefault('alerts',{})
+centers=cfg.setdefault('centers',{})
 timer=Timer(cfg,data)
 def today(): return datetime.date.today().isoformat()
 timer.tick(time.monotonic(),today(),None)
@@ -89,7 +91,7 @@ for i,title in enumerate(['Doro  ·  暴躁监督员','咕嘎  ·  软萌陪伴�
     v.pack(side='left',padx=4,expand=True,fill='x')
     cards.append(v)
     v.bind('<Button-1>',lambda e,i=i:select(i))
-    pet(v,89,91,i,D,0.14)
+    pet(v,89,91,i,F,0.14)
     v.create_text(89,194,text=title,fill=ink,font=(font,10,'bold'))
 select(choice.get())
 fields=[]
@@ -109,6 +111,46 @@ tk.Checkbutton(f,text='开启声音',variable=sound,bg=bg,font=(font,10)).pack(s
 cam=tk.StringVar(value=str(cfg['cam']))
 tk.Spinbox(f,from_=0,to=9,width=3,textvariable=cam,font=(font,10)).pack(side='right')
 label(f,'摄像头编号  ').pack(side='right')
+def audio_settings():
+    dialog=tk.Toplevel(root)
+    dialog.title('提示音设置')
+    dialog.configure(bg=bg,padx=16,pady=12)
+    dialog.resizable(False,False)
+    dialog.transient(root)
+    dialog.grab_set()
+    label(dialog,'走神和离开各提醒一次',12).pack(anchor='w')
+    def section(event):
+        line=tk.Frame(dialog,bg=bg)
+        line.pack(fill='x',pady=8)
+        name=label(line,'',10,green)
+        name.pack(anchor='w',pady=4)
+        def refresh():
+            file=sounds.get(event)
+            title=Path(file).name if file else '内置提示音'
+            if file and not Path(file).is_file():title='文件失效，将使用内置音'
+            name.config(text=event+'  ·  '+title[:30])
+        def update(file):
+            sounds[event]=file
+            save()
+            refresh()
+        def choose():
+            file=filedialog.askopenfilename(parent=dialog,title='选择'+event+'提示音',
+                 filetypes=[('音频文件','*.mp3 *.wav *.flac *.ogg')])
+            if not file:return
+            try:decode(file)
+            except Exception:
+                messagebox.showerror('无法读取音频','请换一个有效的 MP3、WAV、FLAC 或 OGG 文件。',parent=dialog)
+                return
+            update(file)
+        refresh()
+        button(line,'选择音频',choose,True).pack(side='left')
+        button(line,'试听',lambda:play(event,choice.get(),sounds)).pack(side='left',padx=6)
+        button(line,'恢复默认',lambda:update('')).pack(side='left')
+    for event in (D,A):section(event)
+    label(dialog,'自动保存文件路径，最多播放前 10 秒。',9).pack(anchor='w')
+    label(dialog,'移动或删除音频后将使用内置音。',9).pack(anchor='w')
+    button(dialog,'完成',dialog.destroy,True).pack(fill='x',pady=6)
+button(f,'设置提示音',audio_settings).pack(side='left',padx=3)
 def apply():
     try:
         vals=[int(v.get()) for k,i,v in fields]
@@ -134,7 +176,7 @@ def start(preview=False):
     win.lift()
 def show(s):
     box[0]=(time.monotonic(),s,None,None)
-    if s!=F and cfg['sound']:play(s,cfg['pet'])
+    if s!=F and cfg['sound']:play(s,cfg['pet'],sounds)
 bar=tk.Frame(win,bg=ink)
 for s in [F,D,A]:
     button(bar,s,lambda s=s:show(s)).pack(side='left')
@@ -152,14 +194,41 @@ button(f,'  演示动作与声音  ',preview).pack(side='left',fill='x',expand=T
 button(f,'   开始监督   ',live,True).pack(side='right',fill='x',expand=True,padx=3)
 label(root,'仅开始监督时使用摄像头 · 本地识别 · 不保存画面',9,'#696576').pack(pady=3)
 label(root,'拖动桌宠移动，右键或双击暂停并返回设置',9,'#696576').pack()
+label(root,'创作者：@真界realworld',9,green).pack(pady=(4,0))
 controls=tk.Frame(win,bg=ink)
 def toggle_preview():
     panel.toggle(not panel.visible)
     view.config(text='收起预览' if panel.visible else '打开预览')
-panel=Panel(win,toggle_preview)
+samples=[]
+calibration_end=0
+last_sample=None
+def calibrate():
+    global calibration_end,last_sample
+    samples.clear()
+    last_sample=None
+    calibration_end=time.monotonic()+2
+    panel.hint.config(text='请自然坐好，看着屏幕中央 2 秒')
+def calibrated_status(stamp,now,raw,face):
+    global calibration_end,last_sample
+    key=str(cfg['cam'])
+    if calibration_end:
+        if face is not None and stamp!=last_sample:
+            samples.append(angles(face))
+            last_sample=stamp
+        if now>=calibration_end:
+            calibration_end=0
+            if len(samples)>=5:
+                centers[key]=np.median(samples,axis=0).tolist()
+                save()
+                panel.hint.config(text='正视校准已保存 · 本地识别，不录像')
+            else:panel.hint.config(text='人脸不够清晰，请重新校准')
+    return pose(face,centers.get(key)) if face is not None else raw
+panel=Panel(win,toggle_preview,calibrate)
 win.bind('<Configure>',lambda e:panel.place() if e.widget==win else None)
 def power(on):
-    global stop,box,until
+    global stop,box,until,calibration_end
+    calibration_end=0
+    panel.hint.config(text="本地识别 · 不录像")
     if stop is not None:stop.set()
     stop=None
     until=0
@@ -190,10 +259,12 @@ def loop():
         if not demo:
             if stop is not None and now-stamp>4 and raw!='摄像头不可用':
                 raw,img,face='摄像头无响应',None,None
+                face=None
+            raw=calibrated_status(stamp,now,raw,face)
             event=timer.tick(now,today(),raw if raw in (F,D,A) else None)
             panel.render(stamp,raw,img,face,timer.state)
             if event is not None:
-                if cfg['sound']:play(event,cfg['pet'])
+                if cfg['sound']:play(event,cfg['pet'],sounds)
                 notice=('回来啦？' if cfg['pet'] else '该回来啦！') if event==A else ('一起加油呀' if cfg['pet'] else '别摸鱼啦！') if event==D else '★  专注奖励  ★'
                 until=now+3
             if now-saved>10:save();saved=now
@@ -201,7 +272,7 @@ def loop():
         msg=state or ('正在判断' if raw in (F,D,A) else raw or '正在连接')
         if not demo and now<until:msg=notice
         c.delete('all')
-        pet(c,122,91,cfg['pet'],state or A,now)
+        pet(c,122,91,cfg['pet'],state,now)
         c.create_rectangle(4,182,240,241,fill=ink,outline='')
         c.create_text(122,198,text=('演示 · ' if demo else '')+msg,fill='#ffbc8c' if state==D else '#acf1d9',font=(font,11,'bold'))
         c.create_text(122,224,text='专注 '+clock(timer.total[0])+'    走神 '+clock(timer.total[1]),fill='white',font=(font,9))
@@ -211,7 +282,14 @@ def loop():
     root.after(70,loop)
 if test:
     detector().detect(np.zeros((240,320,3),np.uint8))
+    assert not Presence().check(np.zeros((240,320,3),np.uint8),1)
+    if len(sys.argv)>3:assert decode(sys.argv[3])[:4]==b'RIFF'
     sound.set(False)
+    audio_settings()
+    root.update()
+    root.grab_current().destroy()
+    for p in range(2):
+        for s in [F,D,A,None]:pet(c,122,91,p,s,1)
     preview()
     loop()
     root.update()
@@ -220,6 +298,10 @@ if test:
     live()
     root.update()
     assert panel.visible
+    calibrate()
+    neutral=np.array([100,50,90,100,120,80,170,80,150,100,130,125,165,125,.9])
+    for i in range(7):calibrated_status(i,calibration_end-1+i/5,F,neutral)
+    assert str(cfg['cam']) in centers
     panel.trace.set(True)
     for i in range(3):
         face=np.array([100,50,90,100,120,80,170,80,150+i,100,130,125,165,125,.9])
@@ -240,7 +322,3 @@ if test:
 else:
     loop()
     root.mainloop()
-
-
-
-

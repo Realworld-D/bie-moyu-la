@@ -5,8 +5,8 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('face.onnx', '.'),('roles','roles'),('moyu.ico','.'),('LICENSE-YuNet.txt','.')],
-    hiddenimports=[],
+    datas=[('face.onnx', '.'),('roles','roles'),('poses','poses'),('person.onnx','.'),('LICENSE-PPHumanSeg.txt','.'),('LICENSE-miniaudio.txt','.'),('moyu.ico','.'),('LICENSE-YuNet.txt','.')],
+    hiddenimports=['_cffi_backend'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -37,4 +37,3 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
 )
-

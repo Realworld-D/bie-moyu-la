@@ -1,6 +1,8 @@
 import time, datetime, math, wave, io, struct, winsound, threading
 from pathlib import Path
 import cv2
+from presence import Presence
+from audio_alert import play_alert,decode
 
 F,D,A='专注','走神','离开'
 limits=[3600*h for h in (1,3,5,8,10)]
@@ -50,11 +52,17 @@ class Timer:
                 event=self.state
         return event
 
-def pose(face):
+def angles(face):
     x,y,w,h,ex,ey,fx,fy,nx,ny,mx,my,kx,ky=face[:14]
     span=max(1,abs(fx-ex))
     pitch=(ny-(ey+fy)/2)/max(1,(my+ky-ey-fy)/2)
-    return D if abs(nx-(ex+fx)/2)/span>.29 or pitch>.76 or pitch<.22 or span<w*.26 else F
+    return float((nx-(ex+fx)/2)/span),float(pitch)
+
+def pose(face,center=None):
+    yaw,pitch=angles(face)
+    dx,dy=center or (0,.49)
+    turned=abs(face[6]-face[4])<face[2]*.26
+    return D if abs(yaw-dx)>.29 or abs(pitch-dy)>.27 or turned else F
 
 def detector():
     model=Path(__file__).with_name('face.onnx')
@@ -69,6 +77,7 @@ def capture(stop,box,index):
     cap=None
     try:
         net=detector()
+        presence=Presence()
         cap=cv2.VideoCapture(index,cv2.CAP_DSHOW)
         if not cap.isOpened():
             cap.release()
@@ -79,7 +88,12 @@ def capture(stop,box,index):
             img=cv2.resize(img,(320,240))
             faces=net.detect(img)[1]
             face=None if faces is None else max(faces,key=lambda f:f[2]*f[3])
-            raw=A if face is None else pose(face)
+            if face is None:
+                raw=D if presence.check(img,time.monotonic()) else A
+            else:
+                presence.present=True
+                presence.next_check=0
+                raw=pose(face)
             box[0]=(time.monotonic(),raw,img,face)
             stop.wait(.055)
     except Exception:
@@ -103,10 +117,5 @@ def melody(event,pet):
             wav.writeframes(struct.pack('<3969h',*samples))
     return b.getvalue()
 
-def play(event,pet):
-    def run():
-        try: winsound.PlaySound(melody(event,pet),winsound.SND_MEMORY)
-        except RuntimeError: pass
-    threading.Thread(target=run,daemon=True).start()
-
-
+def play(event,pet,paths=None):
+    play_alert(event,pet,paths or {},melody)

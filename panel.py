@@ -3,7 +3,7 @@ from collections import deque
 from core import cv2,F,D,A
 
 class Panel:
-    def __init__(self,win,hide):
+    def __init__(self,win,hide,calibrate):
         self.anchor=win
         self.window=w=tk.Toplevel(win)
         w.withdraw()
@@ -17,7 +17,9 @@ class Panel:
         self.trace=tk.BooleanVar(value=False)
         tk.Checkbutton(bar,text='显示轨迹',variable=self.trace,bg='#183e43',fg='white',selectcolor='#136856',activebackground='#183e43',activeforeground='white').pack(side='left')
         tk.Button(bar,text='收起预览',command=hide,relief='flat',bg='#c2f6e3').pack(side='right')
-        tk.Label(bar,text='本地识别 · 不录像',bg='#183e43',fg='#a6dcd2').pack(side='left')
+        tk.Button(bar,text='校准正视',command=calibrate,relief='flat',bg='#c2f6e3').pack(side='left',padx=4)
+        self.hint=tk.Label(w,text='本地识别 · 不录像',bg='#183e43',fg='#a6dcd2')
+        self.hint.pack()
         self.points=deque(maxlen=20)
         self.visible=False
         self.clear()
@@ -70,6 +72,6 @@ class Panel:
         else:self.points.clear()
         label=raw or '正在连接'
         if raw in (F,D,A):label+='  ·  '+('已确认' if state==raw else '确认中')
-        c.create_rectangle(5,5,155,33,fill='#13262f',outline='')
+        if face is None and raw==D:label+=' · 检测到人体'
+        c.create_rectangle(5,5,218,33,fill='#13262f',outline='')
         c.create_text(12,19,anchor='w',text=label,fill='#ffbd87' if raw==D else '#afffea',font=('Microsoft YaHei UI',10,'bold'))
-
