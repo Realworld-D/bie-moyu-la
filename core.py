@@ -2,6 +2,7 @@ import time, datetime, math, wave, io, struct, winsound, threading
 from pathlib import Path
 import cv2
 from presence import Presence
+from cv2_enumerate_cameras import enumerate_cameras
 from audio_alert import play_alert,decode
 
 F,D,A='专注','走神','离开'
@@ -118,19 +119,43 @@ def detector():
     return cv2.FaceDetectorYN.create('onnx',model.read_bytes(),b'',(320,240),.68)
 
 camera_lock=threading.Lock()
-def camera(stop,box,index):
+def scan_devices(cancel):
+    """Keep the native index and backend together, including gaps in the list."""
     with camera_lock:
-        if not stop.is_set(): capture(stop,box,index)
+        present=False
+        for api in (cv2.CAP_DSHOW,cv2.CAP_MSMF):
+            found=[]
+            try:devices=enumerate_cameras(api)
+            except (OSError,RuntimeError,cv2.error):continue
+            for device in devices:
+                if cancel.is_set():return [],''
+                present=True
+                cap=None
+                try:
+                    cap=cv2.VideoCapture(device.index,api)
+                    if cap.isOpened():
+                        ok,frame=cap.read()
+                        if ok and frame is not None and frame.size:
+                            found.append((device.index,device.name,api))
+                        del frame
+                except (OSError,RuntimeError,cv2.error):
+                    continue
+                finally:
+                    if cap is not None:cap.release()
+            if found:return found,''
+        return [],'无法读取画面，请检查占用和权限' if present else '未检测到摄像头，请连接后重试'
 
-def capture(stop,box,index):
+def camera(stop,box,index,backend):
+    with camera_lock:
+        if not stop.is_set(): capture(stop,box,index,backend)
+
+def capture(stop,box,index,backend):
     cap=None
     try:
         net=detector()
         presence=Presence()
-        cap=cv2.VideoCapture(index,cv2.CAP_DSHOW)
-        if not cap.isOpened():
-            cap.release()
-            cap=cv2.VideoCapture(index,cv2.CAP_MSMF)
+        cap=cv2.VideoCapture(index,backend)
+        if not cap.isOpened():raise RuntimeError()
         while not stop.is_set():
             ok,img=cap.read()
             if not ok: raise RuntimeError()

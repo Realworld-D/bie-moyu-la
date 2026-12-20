@@ -1,5 +1,5 @@
 import os,sys,json,ctypes,tkinter as tk
-from tkinter import messagebox,filedialog
+from tkinter import messagebox,filedialog,ttk
 from core import *
 from pet import pet,ink
 from panel import Panel
@@ -66,6 +66,7 @@ def settings(e=None):
     root.deiconify()
     root.lift()
 def close():
+    scan_cancel.set()
     settings()
     root.destroy()
 root.protocol('WM_DELETE_WINDOW',close)
@@ -106,13 +107,9 @@ for i,title in enumerate(['走神','离开'],1):
         val=tk.StringVar(value=str(cfg[k][i]))
         tk.Spinbox(f,from_=1 if j==1 else 0,to=86400,textvariable=val,width=9,font=(font,11),justify='center').grid(row=i,column=j,pady=4)
         fields.append((k,i,val))
-label(root,'每次进入该状态只响一次，提醒填 0 即确认时响。',9,'#696576').pack(anchor='w')
 f=row()
 sound=tk.BooleanVar(value=cfg['sound'])
 tk.Checkbutton(f,text='开启声音',variable=sound,bg=bg,font=(font,10)).pack(side='left')
-cam=tk.StringVar(value=str(cfg['cam']))
-tk.Spinbox(f,from_=0,to=9,width=3,textvariable=cam,font=(font,10)).pack(side='right')
-label(f,'摄像头编号  ').pack(side='right')
 def audio_settings():
     dialog=tk.Toplevel(root)
     selected=choice.get()
@@ -159,15 +156,56 @@ def audio_settings():
     label(dialog,'移动或删除音频后将使用角色原声。',9).pack(anchor='w')
     button(dialog,'完成',dialog.destroy,True).pack(fill='x',pady=6)
 button(f,'设置提示音',audio_settings).pack(side='left',padx=3)
+camera_row=row()
+scan_cancel=threading.Event()
+devices=[]
+device_box=ttk.Combobox(camera_row,state='readonly',width=27,font=(font,10))
+scan_status=label(camera_row,'尚未检测',9,'#696576')
+def display_devices(items,reason):
+    devices[:]=items
+    device_box.pack_forget()
+    device_box.set('')
+    device_box.configure(values=[f'摄像头 {i} · {name}' for i,name,_ in items])
+    if items:
+        scan_status.pack_forget()
+        device_box.pack(side='left',fill='x',expand=True,padx=6)
+        preferred=next((n for n,item in enumerate(items) if item[0]==cfg['cam']),0)
+        device_box.current(preferred)
+    else:
+        scan_status.config(text=reason)
+        scan_status.pack(side='left',padx=6)
+def scan(auto_start=False):
+    display_devices([],'正在检测…')
+    for b in (detect_button,start_button,demo_button):b.config(state='disabled')
+    results=[]
+    def worker():
+        try:results.append(scan_devices(scan_cancel))
+        except Exception:results.append(([],'检测失败，请重试'))
+    def poll():
+        if not results:
+            root.after(80,poll)
+            return
+        display_devices(*results[0])
+        for b in (detect_button,start_button,demo_button):b.config(state='normal')
+        if auto_start and len(devices)==1:live()
+        elif auto_start and len(devices)>1:
+            messagebox.showinfo('选择摄像头','请选择要使用的摄像头，再点击开始监督。')
+    threading.Thread(target=worker,daemon=True).start()
+    poll()
+detect_button=button(camera_row,'检测摄像头',scan)
+detect_button.pack(side='left')
+scan_status.pack(side='left',padx=6)
 def apply():
     try:
         vals=[int(v.get()) for k,i,v in fields]
-        if not 0<=int(cam.get())<=9 or any(not (int(k=='confirm')<=n<=86400) for (k,i,v),n in zip(fields,vals)):raise ValueError
+        if any(not (int(k=='confirm')<=n<=86400) for (k,i,v),n in zip(fields,vals)):raise ValueError
     except ValueError:
-        messagebox.showerror('请检查时间','判定为 1–86400 秒，提醒为 0–86400 秒，摄像头编号为 0–9。')
+        messagebox.showerror('请检查时间','判定为 1–86400 秒，提醒为 0–86400 秒。')
         return False
     for (k,i,v),n in zip(fields,vals):cfg[k][i]=n
-    cfg.update(cam=int(cam.get()),sound=sound.get(),pet=choice.get())
+    cfg.update(sound=sound.get(),pet=choice.get())
+    if device_box.current()>=0:
+        cfg['cam'],_,cfg['backend']=devices[device_box.current()]
     save()
     return True
 def start(preview=False):
@@ -195,12 +233,17 @@ def preview():
         show(F)
         bar.place(relx=.5,y=243,anchor='n')
 def live():
+    if device_box.current()<0:
+        scan(True)
+        return
     bar.place_forget()
     start()
 f=row()
-button(f,'  演示动作与声音  ',preview).pack(side='left',fill='x',expand=True,padx=3)
-button(f,'   开始监督   ',live,True).pack(side='right',fill='x',expand=True,padx=3)
-label(root,'仅开始监督时使用摄像头 · 本地识别 · 不保存画面',9,'#696576').pack(pady=3)
+demo_button=button(f,'  演示动作与声音  ',preview)
+demo_button.pack(side='left',fill='x',expand=True,padx=3)
+start_button=button(f,'   开始监督   ',live,True)
+start_button.pack(side='right',fill='x',expand=True,padx=3)
+label(root,'检测时短暂读取画面 · 本地识别 · 不保存画面',9,'#696576').pack(pady=3)
 label(root,'拖动桌宠移动，右键或双击暂停并返回设置',9,'#696576').pack()
 label(root,'创作者：@真界realworld',9,green).pack(pady=(4,0))
 controls=tk.Frame(win,bg=ink)
@@ -272,7 +315,7 @@ def power(on):
     if on:
         stop=threading.Event()
         if not test:
-            threading.Thread(target=camera,args=(stop,box,cfg['cam']),daemon=True).start()
+            threading.Thread(target=camera,args=(stop,box,cfg['cam'],cfg['backend']),daemon=True).start()
         toggle_preview()
 def toggle_camera():
     turning_on=stop is None
@@ -346,7 +389,15 @@ if test:
     root.update()
     for s in (D,A,F):show(s);loop();root.update()
     settings()
+    assert device_box.current()==-1 and not device_box.winfo_manager()
+    display_devices([(2,'USB',cv2.CAP_DSHOW),(7,'OBS',cv2.CAP_DSHOW)],'')
+    device_box.current(1)
+    assert device_box.get()=='摄像头 7 · OBS'
+    display_devices([],'未检测到摄像头')
+    assert device_box.current()==-1 and not device_box.winfo_manager()
+    display_devices([(3,'USB',cv2.CAP_DSHOW)],'')
     live()
+    assert cfg['cam']==3 and cfg['backend']==cv2.CAP_DSHOW
     root.update()
     assert panel.visible
     calibrate()

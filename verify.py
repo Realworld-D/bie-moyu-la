@@ -99,4 +99,32 @@ with patch('winsound.PlaySound') as speaker:
                 speaker.assert_called_once_with(expected,winsound.SND_MEMORY)
 assert len({builtin_voice(e,p) for e in (A,D) for p in (0,1)})==4
 assert builtin_voice(0,1)==melody(0,1)
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+cancel=threading.Event()
+devices=[SimpleNamespace(index=0,name='busy'),SimpleNamespace(index=4,name='USB')]
+with patch('core.enumerate_cameras',return_value=[]),patch('cv2.VideoCapture') as opening:
+    assert scan_devices(cancel)[0]==[]
+    opening.assert_not_called()
+busy,usb=MagicMock(),MagicMock()
+busy.isOpened.return_value=False
+usb.read.return_value=(True,np.zeros((240,320,3),np.uint8))
+with patch('core.enumerate_cameras',return_value=devices),patch('cv2.VideoCapture',side_effect=[busy,usb]):
+    assert scan_devices(cancel)[0]==[(4,'USB',cv2.CAP_DSHOW)]
+    busy.release.assert_called_once()
+    usb.release.assert_called_once()
+with patch('core.enumerate_cameras',return_value=devices[:1]),patch('cv2.VideoCapture',return_value=busy):
+    assert '权限' in scan_devices(cancel)[1]
+with patch('core.enumerate_cameras',side_effect=[[],devices[1:]]),patch('cv2.VideoCapture',return_value=usb):
+    assert scan_devices(cancel)[0]==[(4,'USB',cv2.CAP_MSMF)]
+with patch('cv2.VideoCapture',return_value=usb) as opening,patch('core.detector') as model,patch('core.Presence'):
+    def frame():
+        cancel.set()
+        return True,np.zeros((240,320,3),np.uint8)
+    usb.read.side_effect=frame
+    model.return_value.detect.return_value=(1,None)
+    box=[None]
+    camera(cancel,box,4,cv2.CAP_MSMF)
+    opening.assert_called_once_with(4,cv2.CAP_MSMF)
+    assert box[0][2].shape==(240,320,3)
 print('OK')

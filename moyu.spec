@@ -1,11 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 
+from PyInstaller.utils.hooks import collect_delvewheel_libs_directory
+cam_data,cam_libs=collect_delvewheel_libs_directory('cv2_enumerate_cameras')
+
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=[],
-    datas=[('face.onnx', '.'),('roles','roles'),('voices','voices'),('poses','poses'),('person.onnx','.'),('LICENSE-PPHumanSeg.txt','.'),('LICENSE-miniaudio.txt','.'),('moyu.ico','.'),('LICENSE-YuNet.txt','.')],
+    binaries=cam_libs,
+    datas=cam_data+[('LICENSE-camera.txt','.'),('face.onnx', '.'),('roles','roles'),('voices','voices'),('poses','poses'),('person.onnx','.'),('LICENSE-PPHumanSeg.txt','.'),('LICENSE-miniaudio.txt','.'),('moyu.ico','.'),('LICENSE-YuNet.txt','.')],
     hiddenimports=['_cffi_backend'],
     hookspath=[],
     hooksconfig={},
