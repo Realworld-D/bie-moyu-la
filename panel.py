@@ -17,7 +17,8 @@ class Panel:
         self.trace=tk.BooleanVar(value=False)
         tk.Checkbutton(bar,text='显示轨迹',variable=self.trace,bg='#183e43',fg='white',selectcolor='#136856',activebackground='#183e43',activeforeground='white').pack(side='left')
         tk.Button(bar,text='收起预览',command=hide,relief='flat',bg='#c2f6e3').pack(side='right')
-        tk.Button(bar,text='校准正视',command=calibrate,relief='flat',bg='#c2f6e3').pack(side='left',padx=4)
+        tk.Button(bar,text='校准正视',command=lambda:calibrate(False),relief='flat',bg='#c2f6e3').pack(side='left',padx=4)
+        tk.Button(bar,text='校准低头',command=lambda:calibrate(True),relief='flat',bg='#c2f6e3').pack(side='left')
         self.hint=tk.Label(w,text='本地识别 · 不录像',bg='#183e43',fg='#a6dcd2')
         self.hint.pack()
         self.points=deque(maxlen=20)
@@ -48,7 +49,7 @@ class Panel:
         else:
             self.window.withdraw()
             self.clear()
-    def render(self,stamp,raw,img,face,state):
+    def render(self,stamp,raw,img,face,state,nodding=False):
         if not self.visible:return
         trace=self.trace.get()
         signature=(stamp,trace,state,raw)
@@ -72,6 +73,7 @@ class Panel:
         else:self.points.clear()
         label=raw or '正在连接'
         if raw in (F,D,A):label+='  ·  '+('已确认' if state==raw else '确认中')
+        if nodding and raw==D:label+=' · 低头'
         if face is None and raw==D:label+=' · 检测到人体'
         c.create_rectangle(5,5,218,33,fill='#13262f',outline='')
         c.create_text(12,19,anchor='w',text=label,fill='#ffbd87' if raw==D else '#afffea',font=('Microsoft YaHei UI',10,'bold'))

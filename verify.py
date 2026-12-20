@@ -48,4 +48,32 @@ with TemporaryDirectory() as folder:
         done.clear()
         play_alert(A,0,paths,melody)
         assert done.wait(3) and output.call_args.args[0]==melody(A,0)
+# A confirmed transition arms a fresh alert, a short glance does not.
+t=Timer(defaults,{})
+sequence=[D]*100+[F]*4+[D]*90+[A]*80+[D]*100+[F]+[D]*80
+hits=[]
+for i,raw in enumerate(sequence):
+    event=t.tick(i,'today',raw)
+    if event is not None:hits.append((i,event))
+assert hits==[(65,D),(169,D),(262,A),(339,D)],hits
+prefs={'alerts':{D:'shared',A:'old'}}
+role_audio(prefs,0)[D]='Doro'
+role_audio(prefs,1)[A]='Guga'
+assert role_audio(prefs,0)=={D:'Doro',A:'old'}
+assert role_audio(prefs,1)=={D:'shared',A:'Guga'}
+neutral=np.array([100,50,90,100,120,80,170,80,145,100,130,120,165,120,.9])
+center=features(neutral)
+deep=neutral.copy()
+deep[9]+=6
+assert pose(deep)==D and pose(deep,center)==D
+mild=neutral.copy()
+mild[[5,7,9,11,13]]+=6
+mild[9]+=2
+assert distinct_nod(center,features(mild))
+assert pose(mild,center,features(mild))==D
+assert pose(neutral,center,features(mild),True)==F
+assert not distinct_nod(center,center)
+for event,p,expected in [(D,0,.72),(D,1,.54),(A,0,.54),(A,1,.54)]:
+    with wave.open(io.BytesIO(melody(event,p))) as w:
+        assert abs(w.getnframes()/w.getframerate()-expected)<.001
 print('OK')

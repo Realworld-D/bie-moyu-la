@@ -16,7 +16,8 @@ path=Path(os.environ['LOCALAPPDATA'])/'MoyuTimer'/'today.json'
 try: data=json.loads(path.read_text('utf8')) if not test else {}
 except Exception: data={}
 cfg={**defaults,**data.get('cfg',{})}
-sounds=cfg.setdefault('alerts',{})
+downs=cfg.setdefault('down_examples',{})
+role_names=['Doro','咕嘎']
 centers=cfg.setdefault('centers',{})
 timer=Timer(cfg,data)
 def today(): return datetime.date.today().isoformat()
@@ -86,7 +87,7 @@ cards=[]
 def select(i):
     choice.set(i)
     for j,v in enumerate(cards): v.config(highlightbackground=green if j==i else '#ece8df')
-for i,title in enumerate(['Doro  ·  暴躁监督员','咕嘎  ·  软萌陪伴者']):
+for i,title in enumerate(role_names):
     v=tk.Canvas(pick,width=178,height=213,bg='white',highlightthickness=2,cursor='hand2')
     v.pack(side='left',padx=4,expand=True,fill='x')
     cards.append(v)
@@ -104,7 +105,7 @@ for i,title in enumerate(['走神','离开'],1):
         val=tk.StringVar(value=str(cfg[k][i]))
         tk.Spinbox(f,from_=1 if j==1 else 0,to=86400,textvariable=val,width=9,font=(font,11),justify='center').grid(row=i,column=j,pady=4)
         fields.append((k,i,val))
-label(root,'提醒填 0 即判定时响一次。恢复专注后可再次触发。',9,'#696576').pack(anchor='w')
+label(root,'每次进入该状态只响一次，提醒填 0 即确认时响。',9,'#696576').pack(anchor='w')
 f=row()
 sound=tk.BooleanVar(value=cfg['sound'])
 tk.Checkbutton(f,text='开启声音',variable=sound,bg=bg,font=(font,10)).pack(side='left')
@@ -113,12 +114,14 @@ tk.Spinbox(f,from_=0,to=9,width=3,textvariable=cam,font=(font,10)).pack(side='ri
 label(f,'摄像头编号  ').pack(side='right')
 def audio_settings():
     dialog=tk.Toplevel(root)
-    dialog.title('提示音设置')
+    selected=choice.get()
+    sounds=role_audio(cfg,selected)
+    dialog.title(role_names[selected]+' · 提示音设置')
     dialog.configure(bg=bg,padx=16,pady=12)
     dialog.resizable(False,False)
     dialog.transient(root)
     dialog.grab_set()
-    label(dialog,'走神和离开各提醒一次',12).pack(anchor='w')
+    label(dialog,role_names[selected]+' · 独立提示音',12).pack(anchor='w')
     def section(event):
         line=tk.Frame(dialog,bg=bg)
         line.pack(fill='x',pady=8)
@@ -147,7 +150,7 @@ def audio_settings():
         button(line,'试听',lambda:play(event,choice.get(),sounds)).pack(side='left',padx=6)
         button(line,'恢复默认',lambda:update('')).pack(side='left')
     for event in (D,A):section(event)
-    label(dialog,'自动保存文件路径，最多播放前 10 秒。',9).pack(anchor='w')
+    label(dialog,'切换角色后可单独设置。自选音频最多播放 10 秒。',9).pack(anchor='w')
     label(dialog,'移动或删除音频后将使用内置音。',9).pack(anchor='w')
     button(dialog,'完成',dialog.destroy,True).pack(fill='x',pady=6)
 button(f,'设置提示音',audio_settings).pack(side='left',padx=3)
@@ -176,7 +179,7 @@ def start(preview=False):
     win.lift()
 def show(s):
     box[0]=(time.monotonic(),s,None,None)
-    if s!=F and cfg['sound']:play(s,cfg['pet'],sounds)
+    if s!=F and cfg['sound']:play(s,cfg['pet'],role_audio(cfg,cfg['pet']))
 bar=tk.Frame(win,bg=ink)
 for s in [F,D,A]:
     button(bar,s,lambda s=s:show(s)).pack(side='left')
@@ -202,31 +205,53 @@ def toggle_preview():
 samples=[]
 calibration_end=0
 last_sample=None
-def calibrate():
-    global calibration_end,last_sample
+nod_mode=False
+nodding=False
+def calibrate(down=False):
+    global calibration_end,last_sample,nod_mode
+    if down and len(centers.get(str(cfg['cam']),[]))<5:
+        panel.hint.config(text='请先校准正视，再校准低头')
+        return
     samples.clear()
     last_sample=None
-    calibration_end=time.monotonic()+2
-    panel.hint.config(text='请自然坐好，看着屏幕中央 2 秒')
+    nod_mode=down
+    calibration_end=time.monotonic()+2.6
+    panel.hint.config(text='现在低头看手机，保持约 3 秒' if down else '请坐好，看屏幕中央约 3 秒')
 def calibrated_status(stamp,now,raw,face):
-    global calibration_end,last_sample
+    global calibration_end,last_sample,nodding
     key=str(cfg['cam'])
     if calibration_end:
-        if face is not None and stamp!=last_sample:
-            samples.append(angles(face))
+        if now>=calibration_end-1.8 and face is not None and stamp!=last_sample:
+            samples.append(features(face))
             last_sample=stamp
         if now>=calibration_end:
             calibration_end=0
-            if len(samples)>=5:
-                centers[key]=np.median(samples,axis=0).tolist()
+            if len(samples)<5:
+                panel.hint.config(text='人脸不够清晰，请重新校准')
+            else:
+                sample=np.median(samples,axis=0).tolist()
+                if not nod_mode:
+                    centers[key]=sample
+                    downs.pop(key,None)
+                    panel.hint.config(text='正视已保存，可继续校准低头')
+                elif distinct_nod(centers[key],sample):
+                    downs[key]=sample
+                    panel.hint.config(text='低头已保存 · 请恢复正视')
+                else:panel.hint.config(text='两次姿势接近，请重新校准低头')
                 save()
-                panel.hint.config(text='正视校准已保存 · 本地识别，不录像')
-            else:panel.hint.config(text='人脸不够清晰，请重新校准')
-    return pose(face,centers.get(key)) if face is not None else raw
+        nodding=False
+        return '校准中'
+    if face is None:
+        nodding=False
+        return raw
+    center,down=centers.get(key),downs.get(key)
+    nodding=looking_down(features(face),center,down,nodding)
+    return pose(face,center,down,nodding)
 panel=Panel(win,toggle_preview,calibrate)
 win.bind('<Configure>',lambda e:panel.place() if e.widget==win else None)
 def power(on):
-    global stop,box,until,calibration_end
+    global stop,box,until,calibration_end,nodding
+    nodding=False
     calibration_end=0
     panel.hint.config(text="本地识别 · 不录像")
     if stop is not None:stop.set()
@@ -262,9 +287,9 @@ def loop():
                 face=None
             raw=calibrated_status(stamp,now,raw,face)
             event=timer.tick(now,today(),raw if raw in (F,D,A) else None)
-            panel.render(stamp,raw,img,face,timer.state)
+            panel.render(stamp,raw,img,face,timer.state,nodding)
             if event is not None:
-                if cfg['sound']:play(event,cfg['pet'],sounds)
+                if cfg['sound']:play(event,cfg['pet'],role_audio(cfg,cfg['pet']))
                 notice=('回来啦？' if cfg['pet'] else '该回来啦！') if event==A else ('一起加油呀' if cfg['pet'] else '别摸鱼啦！') if event==D else '★  专注奖励  ★'
                 until=now+3
             if now-saved>10:save();saved=now
@@ -272,7 +297,7 @@ def loop():
         msg=state or ('正在判断' if raw in (F,D,A) else raw or '正在连接')
         if not demo and now<until:msg=notice
         c.delete('all')
-        pet(c,122,91,cfg['pet'],state,now)
+        pet(c,122,91,cfg['pet'],'已暂停' if raw=='已暂停' else state,now)
         c.create_rectangle(4,182,240,241,fill=ink,outline='')
         c.create_text(122,198,text=('演示 · ' if demo else '')+msg,fill='#ffbc8c' if state==D else '#acf1d9',font=(font,11,'bold'))
         c.create_text(122,224,text='专注 '+clock(timer.total[0])+'    走神 '+clock(timer.total[1]),fill='white',font=(font,9))
@@ -289,7 +314,7 @@ if test:
     root.update()
     root.grab_current().destroy()
     for p in range(2):
-        for s in [F,D,A,None]:pet(c,122,91,p,s,1)
+        for s in [F,D,A,None,'已暂停']:pet(c,122,91,p,s,1)
     preview()
     loop()
     root.update()
@@ -302,6 +327,13 @@ if test:
     neutral=np.array([100,50,90,100,120,80,170,80,150,100,130,125,165,125,.9])
     for i in range(7):calibrated_status(i,calibration_end-1+i/5,F,neutral)
     assert str(cfg['cam']) in centers
+    calibrate(True)
+    low=neutral.copy()
+    low[9]+=4
+    for i in range(7):calibrated_status(i,calibration_end-1+i/5,F,low)
+    assert str(cfg['cam']) in downs
+    assert calibrated_status(9,10,F,low)==D
+    assert calibrated_status(10,11,F,neutral)==F
     panel.trace.set(True)
     for i in range(3):
         face=np.array([100,50,90,100,120,80,170,80,150+i,100,130,125,165,125,.9])
@@ -313,6 +345,7 @@ if test:
     assert not panel.visible and stop is not None
     power(False)
     loop()
+    assert any(c.itemcget(k,'text')=='人呢？' for k in c.find_all() if c.type(k)=='text')
     assert stop is None and timer.state is None and box[0][2] is None
     power(True)
     assert panel.visible

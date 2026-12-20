@@ -5,7 +5,9 @@ import math
 ink='#30253a'
 frames={}
 def pet(c,x,y,p,s,t):
-    if s is None:
+    if s=='已暂停':
+        idx=f'poses/{6+p}'
+    elif s is None:
         tick=int(t*12)%16
         idx=f'roles/{p}_{566+2*min(tick,16-tick)}'
     else:
@@ -26,4 +28,10 @@ def pet(c,x,y,p,s,t):
             v=y+7-round(5*max(0,math.sin(t*9-j)))
             c.create_oval(u-3,v-3,u+3,v+3,fill='#47c0a9',outline='')
     c.create_image(x,y,image=frames[idx])
-
+    if s=='已暂停':
+        # Draw the balloon in the foreground so the lettering stays legible.
+        a,b=x+35,y-88
+        c.create_polygon(a+12,b+25,a+4,b+40,a+32,b+25,fill='#fff9ec',outline=ink,width=2)
+        c.create_rectangle(a,b,a+78,b+30,fill='#fff9ec',outline=ink,width=2)
+        c.create_line(a+12,b+29,a+21,b+29,fill='#fff9ec',width=4)
+        c.create_text(a+39,b+15,text='人呢？',fill=ink,font=('Microsoft YaHei UI',11,'bold'))

@@ -8,6 +8,10 @@ F,D,A='专注','走神','离开'
 limits=[3600*h for h in (1,3,5,8,10)]
 defaults=dict(pet=0,confirm=[2,5,8],delay=[0,60,60],sound=True,cam=0)
 
+def role_audio(cfg,pet):
+    # Copy the old shared preferences once per character.
+    return cfg.setdefault('role_alerts',{}).setdefault(str(pet),dict(cfg.get('alerts',{})))
+
 class Timer:
     def __init__(self,cfg,data):
         self.cfg=cfg
@@ -58,11 +62,44 @@ def angles(face):
     pitch=(ny-(ey+fy)/2)/max(1,(my+ky-ey-fy)/2)
     return float((nx-(ex+fx)/2)/span),float(pitch)
 
-def pose(face,center=None):
+def features(face):
     yaw,pitch=angles(face)
-    dx,dy=center or (0,.49)
+    eye_y=float(face[5]+face[7])/2
+    height=max(float(face[3]),1)
+    return yaw,pitch,(eye_y-face[1])/height,eye_y,height
+
+def nod_vector(sample,center):
+    # Scale changes relative to the baseline face, in units of typical movement.
+    return ((sample[1]-center[1])/.115,
+            (sample[2]-center[2])/.075,
+            (sample[3]-center[3])/max(1,center[4])/.18)
+
+def distinct_nod(center,down):
+    v=nod_vector(down,center)
+    return sum(a*a for a in v)>.55 and (v[0]>.35 or v[1]>.35 or v[2]>.75)
+
+def looking_down(sample,center,down=None,held=False):
+    center=center or (0,.49)
+    limit=.78 if held else 1.
+    if sample[1]-center[1]>.115*limit:return True
+    if len(center)<5:return False
+    v=nod_vector(sample,center)
+    if v[1]>.85*limit and (v[0]>.25 or v[2]>.45):return True
+    if down is not None:
+        ref=nod_vector(down,center)
+        # Compare with the user's example, limiting the effect of a change in seat height.
+        weights=(1,1,.3)
+        length=sum(w*r*r for w,r in zip(weights,ref))
+        dot=sum(w*r*x for w,r,x in zip(weights,ref,v))
+        if length>.12 and dot>limit*.58*length:return True
+    return False
+
+def pose(face,center=None,down=None,held=False):
+    sample=features(face)
+    dx,dy=(center or (0,.49))[:2]
     turned=abs(face[6]-face[4])<face[2]*.26
-    return D if abs(yaw-dx)>.29 or abs(pitch-dy)>.27 or turned else F
+    return D if (turned or abs(sample[0]-dx)>.29 or sample[1]-dy<-.27
+                 or looking_down(sample,center,down,held)) else F
 
 def detector():
     model=Path(__file__).with_name('face.onnx')
