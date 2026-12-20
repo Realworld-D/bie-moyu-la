@@ -76,4 +76,18 @@ assert not distinct_nod(center,center)
 for event,p,expected in [(D,0,.72),(D,1,.54),(A,0,.54),(A,1,.54)]:
     with wave.open(io.BytesIO(melody(event,p))) as w:
         assert abs(w.getnframes()/w.getframerate()-expected)<.001
+t=Timer(dict(defaults,delay=[0,10,10]),{})
+for i in range(16):
+    event=t.tick(i,'today',D)
+    if i<5:assert t.status_text(i).startswith('正在判断')
+    elif i<15:assert t.status_text(i)==f'走神 · {15-i} 秒后响'
+    assert event==(D if i==15 else None)
+assert t.status_text(15)=='走神 · 已提醒'
+with patch('winsound.PlaySound',side_effect=RuntimeError('no device')):
+    result=play(D,1)
+    assert result.wait(2) and not result.success
+with patch('winsound.PlaySound') as speaker:
+    result=play(D,1)
+    assert result.wait(2) and result.success
+    speaker.assert_called_once_with(melody(D,1),winsound.SND_MEMORY)
 print('OK')

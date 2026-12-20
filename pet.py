@@ -5,11 +5,8 @@ import math
 ink='#30253a'
 frames={}
 def pet(c,x,y,p,s,t):
-    if s=='已暂停':
+    if s in (None,'已暂停'):
         idx=f'poses/{6+p}'
-    elif s is None:
-        tick=int(t*12)%16
-        idx=f'roles/{p}_{566+2*min(tick,16-tick)}'
     else:
         idx=f'poses/{3*p+[F,D,A].index(s)}'
     if idx not in frames:

@@ -53,6 +53,7 @@ c.bind('<B1-Motion>',drag)
 stop=None
 box=[(0,None,None,None)]
 demo=False
+playback=None
 notice=''
 until=0
 def settings(e=None):
@@ -250,7 +251,8 @@ def calibrated_status(stamp,now,raw,face):
 panel=Panel(win,toggle_preview,calibrate)
 win.bind('<Configure>',lambda e:panel.place() if e.widget==win else None)
 def power(on):
-    global stop,box,until,calibration_end,nodding
+    global stop,box,until,calibration_end,nodding,playback
+    playback=None
     nodding=False
     calibration_end=0
     panel.hint.config(text="本地识别 · 不录像")
@@ -274,7 +276,7 @@ view=button(controls,'打开预览',toggle_preview)
 view.pack(side='left')
 saved=0
 def loop():
-    global saved,notice,until
+    global saved,notice,until,playback
     now=time.monotonic()
     stamp,raw,img,face=box[0]
     if win.state()=='withdrawn':
@@ -286,18 +288,28 @@ def loop():
                 raw,img,face='摄像头无响应',None,None
                 face=None
             raw=calibrated_status(stamp,now,raw,face)
+            old_state=timer.state
             event=timer.tick(now,today(),raw if raw in (F,D,A) else None)
+            if old_state!=timer.state:
+                playback=None
+                until=0
             panel.render(stamp,raw,img,face,timer.state,nodding)
             if event is not None:
-                if cfg['sound']:play(event,cfg['pet'],role_audio(cfg,cfg['pet']))
+                if cfg['sound']:playback=play(event,cfg['pet'],role_audio(cfg,cfg['pet']))
                 notice=('回来啦？' if cfg['pet'] else '该回来啦！') if event==A else ('一起加油呀' if cfg['pet'] else '别摸鱼啦！') if event==D else '★  专注奖励  ★'
                 until=now+3
             if now-saved>10:save();saved=now
         state=raw if demo else timer.state
-        msg=state or ('正在判断' if raw in (F,D,A) else raw or '正在连接')
-        if not demo and now<until:msg=notice
+        msg=raw if demo else timer.status_text(now) or raw or '正在连接'
+        judging=not demo and raw in (F,D,A) and raw!=state
+        if not demo and not judging and state:
+            if playback and playback.is_set() and not playback.success:
+                msg=state+' · 提示音播放失败'
+            elif playback and not playback.is_set():msg=state+' · 正在播放'
+            elif now<until and cfg['sound']:msg=notice
+            elif playback and timer.alerted:msg=state+' · 提示音已播放'
         c.delete('all')
-        pet(c,122,91,cfg['pet'],'已暂停' if raw=='已暂停' else state,now)
+        pet(c,122,91,cfg['pet'],'已暂停' if raw=='已暂停' else None if judging else state,now)
         c.create_rectangle(4,182,240,241,fill=ink,outline='')
         c.create_text(122,198,text=('演示 · ' if demo else '')+msg,fill='#ffbc8c' if state==D else '#acf1d9',font=(font,11,'bold'))
         c.create_text(122,224,text='专注 '+clock(timer.total[0])+'    走神 '+clock(timer.total[1]),fill='white',font=(font,9))
@@ -340,6 +352,9 @@ if test:
         box[0]=(time.monotonic()-3+i,F,np.zeros((240,320,3),np.uint8),face)
         loop()
         root.update()
+    assert any(c.itemcget(k,'text').startswith('正在判断') for k in c.find_all() if c.type(k)=='text')
+    from pet import frames
+    assert any(c.itemcget(k,'image')==str(frames['poses/6']) for k in c.find_all() if c.type(k)=='image')
     assert len(panel.points)==3 and panel.photo.width()==320
     toggle_preview()
     assert not panel.visible and stop is not None

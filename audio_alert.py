@@ -21,14 +21,23 @@ def decode(filename):
     return buf.getvalue()
 
 def play_alert(event,pet,paths,melody):
+    result=threading.Event()
+    result.success=False
     def run():
         filename=paths.get(event)
         if filename:
             try:
                 winsound.PlaySound(decode(filename),winsound.SND_MEMORY)
+                result.success=True
                 return
             except (OSError,ValueError,RuntimeError,miniaudio.MiniaudioError):
                 pass
-        try:winsound.PlaySound(melody(event,pet),winsound.SND_MEMORY)
+        try:
+            winsound.PlaySound(melody(event,pet),winsound.SND_MEMORY)
+            result.success=True
         except RuntimeError:pass
-    threading.Thread(target=run,daemon=True).start()
+    def worker():
+        try:run()
+        finally:result.set()
+    threading.Thread(target=worker,daemon=True).start()
+    return result

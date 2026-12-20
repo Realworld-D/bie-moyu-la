@@ -22,6 +22,18 @@ class Timer:
         self.state=self.raw=None
         self.since=self.start=self.last=None
         self.alerted=False
+    def status_text(self,t):
+        if self.raw is None:return ''
+        if self.state!=self.raw:
+            wait=self.cfg['confirm'][[F,D,A].index(self.raw)]
+            left=max(1,math.ceil(wait-(t-self.since)))
+            return f'正在判断 · {self.raw} {left} 秒'
+        if self.state==F:return F
+        if not self.cfg['sound']:return self.state+' · 已静音'
+        if self.alerted:return self.state+' · 已提醒'
+        delay=self.cfg['delay'][[F,D,A].index(self.state)]
+        return f'{self.state} · {max(1,math.ceil(delay-(t-self.start)))} 秒后响'
+
     def tick(self,t,day,raw):
         if day!=self.day:
             self.day=day
@@ -155,4 +167,4 @@ def melody(event,pet):
     return b.getvalue()
 
 def play(event,pet,paths=None):
-    play_alert(event,pet,paths or {},melody)
+    return play_alert(event,pet,paths or {},melody)
