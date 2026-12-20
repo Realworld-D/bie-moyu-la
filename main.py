@@ -274,7 +274,13 @@ def power(on):
         if not test:
             threading.Thread(target=camera,args=(stop,box,cfg['cam']),daemon=True).start()
         toggle_preview()
-switch=button(controls,'开启摄像头',lambda:power(stop is None),True)
+def toggle_camera():
+    turning_on=stop is None
+    power(turning_on)
+    if not turning_on and cfg['sound']:
+        selected=cfg['pet']
+        play(A,selected,role_audio(cfg,selected))
+switch=button(controls,'开启摄像头',toggle_camera,True)
 switch.pack(side='left')
 view=button(controls,'打开预览',toggle_preview)
 view.pack(side='left')
@@ -366,13 +372,26 @@ if test:
     assert len(panel.points)==3 and panel.photo.width()==320
     toggle_preview()
     assert not panel.visible and stop is not None
-    power(False)
+    calls=[]
+    play=lambda *args:calls.append(args)
+    switch.invoke()
+    assert not calls
     loop()
     assert any(c.itemcget(k,'text')=='人呢？' for k in c.find_all() if c.type(k)=='text')
     assert stop is None and timer.state is None and box[0][2] is None
-    power(True)
-    assert panel.visible
+    cfg['sound']=True
+    for p in (0,1):
+        cfg['pet']=p
+        alerts=role_audio(cfg,p)
+        if p:alerts[A]=ELECTRONIC
+        switch.invoke()
+        assert panel.visible and not calls
+        switch.invoke()
+        assert calls==[(A,p,alerts)] and stop is None
+        calls.clear()
+    switch.invoke()
     settings()
+    assert not calls
     root.destroy()
     Path(sys.argv[2]).write_text('OK')
 else:
