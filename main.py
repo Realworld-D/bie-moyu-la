@@ -1,0 +1,246 @@
+import os,sys,json,ctypes,tkinter as tk
+from tkinter import messagebox
+from core import *
+from pet import pet,ink
+from panel import Panel
+import numpy as np
+
+def clock(v):
+    v=int(v)
+    return '%02d:%02d:%02d'%(v//3600,v//60%60,v%60)
+bg='#f8f6f1'
+green='#136856'
+font='Microsoft YaHei UI'
+test='--test' in sys.argv
+path=Path(os.environ['LOCALAPPDATA'])/'MoyuTimer'/'today.json'
+try: data=json.loads(path.read_text('utf8')) if not test else {}
+except Exception: data={}
+cfg={**defaults,**data.get('cfg',{})}
+timer=Timer(cfg,data)
+def today(): return datetime.date.today().isoformat()
+timer.tick(time.monotonic(),today(),None)
+def save():
+    if test:return
+    path.parent.mkdir(exist_ok=True)
+    temp=path.with_suffix('.tmp')
+    temp.write_text(json.dumps(dict(day=timer.day,total=timer.total,cfg=cfg)),'utf8')
+    temp.replace(path)
+
+ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Moyu.Timer.Desktop')
+root=tk.Tk()
+root.iconbitmap(default=str(Path(__file__).with_name('moyu.ico')))
+root.title('别摸鱼啦')
+root.configure(bg=bg,padx=22,pady=14)
+root.resizable(False,False)
+win=tk.Toplevel(root)
+win.withdraw()
+win.overrideredirect(True)
+win.attributes('-topmost',True)
+key='#010203'
+win.attributes('-transparentcolor',key)
+win.geometry('244x302+%d+%d'%(max(0,root.winfo_screenwidth()-290),max(0,root.winfo_screenheight()-380)))
+c=tk.Canvas(win,width=244,height=302,bg=key,highlightthickness=0,cursor='fleur')
+c.pack()
+def drag(e):win.geometry('+%d+%d'%(max(0,e.x_root-offset[0]),max(0,e.y_root-offset[1])))
+def down(e):
+    global offset
+    offset=e.x,e.y
+c.bind('<ButtonPress-1>',down)
+c.bind('<B1-Motion>',drag)
+stop=None
+box=[(0,None,None,None)]
+demo=False
+notice=''
+until=0
+def settings(e=None):
+    global demo
+    power(False)
+    demo=False
+    timer.reset()
+    save()
+    win.withdraw()
+    root.deiconify()
+    root.lift()
+def close():
+    settings()
+    root.destroy()
+root.protocol('WM_DELETE_WINDOW',close)
+c.bind('<Button-3>',settings)
+c.bind('<Double-Button-1>',settings)
+def button(parent,title,fn,primary=False):
+    return tk.Button(parent,text=title,command=fn,font=(font,10,'bold'),bg=green if primary else '#e6ebe6',fg='white' if primary else ink,relief='flat',padx=10,pady=6,cursor='hand2')
+def label(parent,title,size=10,col=ink):
+    return tk.Label(parent,text=title,bg=bg,fg=col,font=(font,size,'bold'))
+def row():
+    f=tk.Frame(root,bg=bg)
+    f.pack(fill='x',pady=3)
+    return f
+label(root,'别摸鱼啦',18).pack(anchor='w')
+stats=label(root,'',10,green)
+stats.pack(anchor='w',pady=5)
+pick=row()
+choice=tk.IntVar(value=cfg['pet'])
+cards=[]
+def select(i):
+    choice.set(i)
+    for j,v in enumerate(cards): v.config(highlightbackground=green if j==i else '#ece8df')
+for i,title in enumerate(['Doro  ·  暴躁监督员','咕嘎  ·  软萌陪伴者']):
+    v=tk.Canvas(pick,width=178,height=213,bg='white',highlightthickness=2,cursor='hand2')
+    v.pack(side='left',padx=4,expand=True,fill='x')
+    cards.append(v)
+    v.bind('<Button-1>',lambda e,i=i:select(i))
+    pet(v,89,91,i,D,0.14)
+    v.create_text(89,194,text=title,fill=ink,font=(font,10,'bold'))
+select(choice.get())
+fields=[]
+f=row()
+for j,title in enumerate(['状态','持续几秒算入','判定后几秒提醒']):
+    label(f,title,9,green).grid(row=0,column=j,padx=11)
+for i,title in enumerate(['走神','离开'],1):
+    label(f,title).grid(row=i,column=0)
+    for j,k in enumerate(['confirm','delay'],1):
+        val=tk.StringVar(value=str(cfg[k][i]))
+        tk.Spinbox(f,from_=1 if j==1 else 0,to=86400,textvariable=val,width=9,font=(font,11),justify='center').grid(row=i,column=j,pady=4)
+        fields.append((k,i,val))
+label(root,'提醒填 0 即判定时响一次。恢复专注后可再次触发。',9,'#696576').pack(anchor='w')
+f=row()
+sound=tk.BooleanVar(value=cfg['sound'])
+tk.Checkbutton(f,text='开启声音',variable=sound,bg=bg,font=(font,10)).pack(side='left')
+cam=tk.StringVar(value=str(cfg['cam']))
+tk.Spinbox(f,from_=0,to=9,width=3,textvariable=cam,font=(font,10)).pack(side='right')
+label(f,'摄像头编号  ').pack(side='right')
+def apply():
+    try:
+        vals=[int(v.get()) for k,i,v in fields]
+        if not 0<=int(cam.get())<=9 or any(not (int(k=='confirm')<=n<=86400) for (k,i,v),n in zip(fields,vals)):raise ValueError
+    except ValueError:
+        messagebox.showerror('请检查时间','判定为 1–86400 秒，提醒为 0–86400 秒，摄像头编号为 0–9。')
+        return False
+    for (k,i,v),n in zip(fields,vals):cfg[k][i]=n
+    cfg.update(cam=int(cam.get()),sound=sound.get(),pet=choice.get())
+    save()
+    return True
+def start(preview=False):
+    global demo,stop,box,until
+    if not apply():return
+    demo=preview
+    until=0
+    timer.reset()
+    box=[(time.monotonic(),None,None,None)]
+    if not preview:power(True)
+    else:controls.place_forget()
+    root.withdraw()
+    win.deiconify()
+    win.lift()
+def show(s):
+    box[0]=(time.monotonic(),s,None,None)
+    if s!=F and cfg['sound']:play(s,cfg['pet'])
+bar=tk.Frame(win,bg=ink)
+for s in [F,D,A]:
+    button(bar,s,lambda s=s:show(s)).pack(side='left')
+button(bar,'返回',settings,True).pack(side='left')
+def preview():
+    start(True)
+    if demo:
+        show(F)
+        bar.place(relx=.5,y=243,anchor='n')
+def live():
+    bar.place_forget()
+    start()
+f=row()
+button(f,'  演示动作与声音  ',preview).pack(side='left',fill='x',expand=True,padx=3)
+button(f,'   开始监督   ',live,True).pack(side='right',fill='x',expand=True,padx=3)
+label(root,'仅开始监督时使用摄像头 · 本地识别 · 不保存画面',9,'#696576').pack(pady=3)
+label(root,'拖动桌宠移动，右键或双击暂停并返回设置',9,'#696576').pack()
+controls=tk.Frame(win,bg=ink)
+def toggle_preview():
+    panel.toggle(not panel.visible)
+    view.config(text='收起预览' if panel.visible else '打开预览')
+panel=Panel(win,toggle_preview)
+win.bind('<Configure>',lambda e:panel.place() if e.widget==win else None)
+def power(on):
+    global stop,box,until
+    if stop is not None:stop.set()
+    stop=None
+    until=0
+    timer.reset()
+    panel.toggle(False)
+    box=[(time.monotonic(),None if on else '已暂停',None,None)]
+    switch.config(text='关闭摄像头' if on else '开启摄像头')
+    view.config(text='打开预览',state='normal' if on else 'disabled')
+    controls.place(relx=.5,y=264,anchor='n')
+    if on:
+        stop=threading.Event()
+        if not test:
+            threading.Thread(target=camera,args=(stop,box,cfg['cam']),daemon=True).start()
+        toggle_preview()
+switch=button(controls,'开启摄像头',lambda:power(stop is None),True)
+switch.pack(side='left')
+view=button(controls,'打开预览',toggle_preview)
+view.pack(side='left')
+saved=0
+def loop():
+    global saved,notice,until
+    now=time.monotonic()
+    stamp,raw,img,face=box[0]
+    if win.state()=='withdrawn':
+        timer.tick(now,today(),None)
+        stats.config(text='今日    '+'    '.join(a+' '+clock(b) for a,b in zip([F,D,A],timer.total)))
+    else:
+        if not demo:
+            if stop is not None and now-stamp>4 and raw!='摄像头不可用':
+                raw,img,face='摄像头无响应',None,None
+            event=timer.tick(now,today(),raw if raw in (F,D,A) else None)
+            panel.render(stamp,raw,img,face,timer.state)
+            if event is not None:
+                if cfg['sound']:play(event,cfg['pet'])
+                notice=('回来啦？' if cfg['pet'] else '该回来啦！') if event==A else ('一起加油呀' if cfg['pet'] else '别摸鱼啦！') if event==D else '★  专注奖励  ★'
+                until=now+3
+            if now-saved>10:save();saved=now
+        state=raw if demo else timer.state
+        msg=state or ('正在判断' if raw in (F,D,A) else raw or '正在连接')
+        if not demo and now<until:msg=notice
+        c.delete('all')
+        pet(c,122,91,cfg['pet'],state or A,now)
+        c.create_rectangle(4,182,240,241,fill=ink,outline='')
+        c.create_text(122,198,text=('演示 · ' if demo else '')+msg,fill='#ffbc8c' if state==D else '#acf1d9',font=(font,11,'bold'))
+        c.create_text(122,224,text='专注 '+clock(timer.total[0])+'    走神 '+clock(timer.total[1]),fill='white',font=(font,9))
+        if not demo:
+            c.create_rectangle(28,241,216,264,fill='#51485c',outline='')
+            c.create_text(122,252,text='离开 '+clock(timer.total[2])+'  ·  右键暂停',fill='white',font=(font,9))
+    root.after(70,loop)
+if test:
+    detector().detect(np.zeros((240,320,3),np.uint8))
+    sound.set(False)
+    preview()
+    loop()
+    root.update()
+    for s in (D,A,F):show(s);loop();root.update()
+    settings()
+    live()
+    root.update()
+    assert panel.visible
+    panel.trace.set(True)
+    for i in range(3):
+        face=np.array([100,50,90,100,120,80,170,80,150+i,100,130,125,165,125,.9])
+        box[0]=(time.monotonic()-3+i,F,np.zeros((240,320,3),np.uint8),face)
+        loop()
+        root.update()
+    assert len(panel.points)==3 and panel.photo.width()==320
+    toggle_preview()
+    assert not panel.visible and stop is not None
+    power(False)
+    loop()
+    assert stop is None and timer.state is None and box[0][2] is None
+    power(True)
+    assert panel.visible
+    settings()
+    root.destroy()
+    Path(sys.argv[2]).write_text('OK')
+else:
+    loop()
+    root.mainloop()
+
+
+
+

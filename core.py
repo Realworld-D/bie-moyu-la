@@ -1,0 +1,112 @@
+import time, datetime, math, wave, io, struct, winsound, threading
+from pathlib import Path
+import cv2
+
+F,D,A='专注','走神','离开'
+limits=[3600*h for h in (1,3,5,8,10)]
+defaults=dict(pet=0,confirm=[2,5,8],delay=[0,60,60],sound=True,cam=0)
+
+class Timer:
+    def __init__(self,cfg,data):
+        self.cfg=cfg
+        self.day=data.get('day')
+        self.total=data.get('total',[0.,0.,0.])
+        self.reset()
+    def reset(self):
+        self.state=self.raw=None
+        self.since=self.start=self.last=None
+        self.alerted=False
+    def tick(self,t,day,raw):
+        if day!=self.day:
+            self.day=day
+            self.total=[0.,0.,0.]
+            self.reset()
+        if raw is None:
+            self.reset()
+            return
+        dt=0 if self.last is None else t-self.last
+        if dt>3:
+            self.reset()
+            dt=0
+        self.last=t
+        if raw!=self.raw:
+            self.raw=raw
+            self.since=t
+        event=None
+        if self.state:
+            i=[F,D,A].index(self.state)
+            old=self.total[i]
+            self.total[i]+=dt
+            if i==0:
+                for n,h in enumerate(limits):
+                    if old<h<=self.total[i]: event=n
+        if raw!=self.state and t-self.since>=self.cfg['confirm'][[F,D,A].index(raw)]:
+            self.state=raw
+            self.start=t
+            self.alerted=False
+        if self.state in (D,A) and self.state==raw and not self.alerted:
+            if t-self.start>=self.cfg['delay'][[F,D,A].index(raw)]:
+                self.alerted=True
+                event=self.state
+        return event
+
+def pose(face):
+    x,y,w,h,ex,ey,fx,fy,nx,ny,mx,my,kx,ky=face[:14]
+    span=max(1,abs(fx-ex))
+    pitch=(ny-(ey+fy)/2)/max(1,(my+ky-ey-fy)/2)
+    return D if abs(nx-(ex+fx)/2)/span>.29 or pitch>.76 or pitch<.22 or span<w*.26 else F
+
+def detector():
+    model=Path(__file__).with_name('face.onnx')
+    return cv2.FaceDetectorYN.create('onnx',model.read_bytes(),b'',(320,240),.68)
+
+camera_lock=threading.Lock()
+def camera(stop,box,index):
+    with camera_lock:
+        if not stop.is_set(): capture(stop,box,index)
+
+def capture(stop,box,index):
+    cap=None
+    try:
+        net=detector()
+        cap=cv2.VideoCapture(index,cv2.CAP_DSHOW)
+        if not cap.isOpened():
+            cap.release()
+            cap=cv2.VideoCapture(index,cv2.CAP_MSMF)
+        while not stop.is_set():
+            ok,img=cap.read()
+            if not ok: raise RuntimeError()
+            img=cv2.resize(img,(320,240))
+            faces=net.detect(img)[1]
+            face=None if faces is None else max(faces,key=lambda f:f[2]*f[3])
+            raw=A if face is None else pose(face)
+            box[0]=(time.monotonic(),raw,img,face)
+            stop.wait(.055)
+    except Exception:
+        box[0]=(time.monotonic(),'摄像头不可用',None,None)
+    finally:
+        if cap is not None: cap.release()
+
+def melody(event,pet):
+    if event==A: notes=[660,494,392]
+    elif event==D: notes=[880,660,880,660] if not pet else [523,659,784]
+    else: notes=[523,659,784,1047,988,1175,1319,1568][:4+event]
+    b=io.BytesIO()
+    with wave.open(b,'wb') as wav:
+        wav.setparams((1,2,22050,0,'NONE','NONE'))
+        for hz in notes:
+            samples=[]
+            for i in range(3969):
+                t=i/22050
+                a=math.sin(2*math.pi*hz*t)
+                samples.append(int(9500*a*min(1,t*150)*math.exp(-19*t)*(1-i/3969)))
+            wav.writeframes(struct.pack('<3969h',*samples))
+    return b.getvalue()
+
+def play(event,pet):
+    def run():
+        try: winsound.PlaySound(melody(event,pet),winsound.SND_MEMORY)
+        except RuntimeError: pass
+    threading.Thread(target=run,daemon=True).start()
+
+
