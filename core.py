@@ -16,9 +16,17 @@ def role_audio(cfg,pet):
 class Timer:
     def __init__(self,cfg,data):
         self.cfg=cfg
+        self.history=dict(data.get('history',{}))
         self.day=data.get('day')
         self.total=data.get('total',[0.,0.,0.])
         self.reset()
+    def records(self):
+        rows=self.history.copy()
+        if self.day and any(self.total):
+            rows[self.day]=self.total.copy()
+        return rows
+    def snapshot(self):
+        return dict(day=self.day,total=self.total.copy(),history=self.history.copy(),cfg=self.cfg)
     def reset(self):
         self.state=self.raw=None
         self.since=self.start=self.last=None
@@ -37,8 +45,10 @@ class Timer:
 
     def tick(self,t,day,raw):
         if day!=self.day:
+            if self.day and any(self.total):
+                self.history[self.day]=self.total.copy()
             self.day=day
-            self.total=[0.,0.,0.]
+            self.total=self.history.pop(day,[0.,0.,0.])
             self.reset()
         if raw is None:
             self.reset()

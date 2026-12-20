@@ -6,6 +6,7 @@ from core import *
 from pet import pet
 from style import Pill as button, paper as bg, berry as green, ink, muted, face as ui_font, roundbox, header, roles, timing
 from panel import Panel
+from history_view import HistoryView
 import numpy as np
 
 def clock(v):
@@ -28,7 +29,7 @@ def save():
     if test or benchmarking:return
     path.parent.mkdir(exist_ok=True)
     temp=path.with_suffix('.tmp')
-    temp.write_text(json.dumps(dict(day=timer.day,total=timer.total,cfg=cfg)),'utf8')
+    temp.write_text(json.dumps(timer.snapshot()),'utf8')
     temp.replace(path)
 
 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Moyu.Timer.Desktop')
@@ -77,13 +78,16 @@ c.bind('<Double-Button-1>',settings)
 def label(parent,title,size=10,col=ink):
     return tk.Label(parent,text=title,bg=bg,fg=col,font=ui_font(size+3,size>9))
 def row():
-    f=tk.Frame(root,bg=bg)
+    f=tk.Frame(home,bg=bg)
     f.pack(fill='x',padx=18,pady=3)
     return f
-stats=header(root)
+home=tk.Frame(root,bg=bg)
+home.pack()
+history=HistoryView(root,home,timer,clock)
+stats=header(home,history.show)
 choice=tk.IntVar(value=cfg['pet'])
-roles(root,choice,role_names)
-fields=timing(root,cfg)
+roles(home,choice,role_names)
+fields=timing(home,cfg)
 f=row()
 sound=tk.BooleanVar(value=cfg['sound'])
 tk.Checkbutton(f,text='开启声音',variable=sound,bg=bg,activebackground=bg,selectcolor='white',fg=ink,font=ui_font(14),cursor='hand2').pack(side='left')
@@ -164,6 +168,7 @@ def scan(auto_start=False):
             return
         display_devices(*results[0])
         for b in (detect_button,start_button,demo_button):b.config(state='normal')
+        if history.winfo_manager():return
         if auto_start and len(devices)==1:live()
         elif auto_start and len(devices)>1:
             messagebox.showinfo('选择摄像头','请选择要使用的摄像头，再点击开始监督。')
@@ -220,8 +225,8 @@ demo_button=button(f,'演示动作与声音',preview,w=160,h=44)
 demo_button.pack(side='left',padx=(0,8))
 start_button=button(f,'开始监督   ›',live,True,w=230,h=44)
 start_button.pack(side='right',fill='x',expand=True)
-label(root,'本地识别，不保存画面    ·    右键桌宠可暂停并返回',9,muted).pack(pady=(3,0))
-label(root,'创作者：@真界realworld',9,green).pack(pady=(0,3))
+label(home,'本地识别，不保存画面    ·    右键桌宠可暂停并返回',9,muted).pack(pady=(3,0))
+label(home,'创作者：@真界realworld',9,green).pack(pady=(0,3))
 controls=tk.Frame(win,bg=key)
 def toggle_preview():
     panel.toggle(not panel.visible)
@@ -308,6 +313,7 @@ def loop():
     global saved,notice,until,playback
     now=time.monotonic()
     stamp,raw,img,face=box[0]
+    previous_day=timer.day
     if win.state()=='withdrawn':
         timer.tick(now,today(),None)
         stats([clock(b) for b in timer.total])
@@ -345,6 +351,9 @@ def loop():
         if not demo:
             c.create_line(25,235,219,235,fill='#eed9df')
             c.create_text(122,248,text='离开 '+clock(timer.total[2])+'    ·    右键暂停',fill=muted,font=ui_font(12,False))
+    if timer.day!=previous_day:
+        save()
+        if history.winfo_manager():history.draw(0)
     root.after(300 if win.state()=='withdrawn' else 85,loop)
 if benchmarking:
     import benchmark
@@ -358,6 +367,22 @@ elif test:
         for event in (D,A):
             with wave.open(str(voice_path(event,p))) as w:
                 assert w.getframerate()==44100 and w.getnframes()>30000
+    history.show()
+    assert history.prev.disabled and history.next.disabled and not history.visible
+    timer.total=[11.,2.,3.]
+    timer.history={(datetime.date.today()-datetime.timedelta(days=n)).isoformat():[n,0,0] for n in range(1,17)}
+    history.show()
+    assert len(history.visible)==8 and history.visible[0]==today()
+    history.next.invoke()
+    assert len(history.visible)==8 and history.page==1
+    history.next.invoke()
+    assert len(history.visible)==1 and history.next.disabled
+    history.prev.invoke()
+    assert history.page==1
+    history.back.invoke()
+    assert not history.winfo_manager() and home.winfo_manager()
+    timer.history.clear()
+    timer.total=[0.,0.,0.]
     sound.set(False)
     audio_settings()
     root.update()

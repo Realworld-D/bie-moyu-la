@@ -127,4 +127,17 @@ with patch('cv2.VideoCapture',return_value=usb) as opening,patch('core.detector'
     camera(cancel,box,4,cv2.CAP_MSMF)
     opening.assert_called_once_with(4,cv2.CAP_MSMF)
     assert box[0][2].shape==(240,320,3)
+import json
+legacy={'day':'2026-12-30','total':[91.1,2.2,3.3]}
+history_timer=Timer(defaults,legacy)
+history_timer.tick(1,'2026-12-31',None)
+assert history_timer.records()=={'2026-12-30':legacy['total']}
+history_timer.total=[50,9,0]
+history_timer.tick(2,'2027-01-01',None)
+history_timer.tick(3,'2027-01-02',None)
+history_timer.total=[5,4,3]
+restored=Timer(defaults,json.loads(json.dumps(history_timer.snapshot())))
+assert restored.records()=={'2026-12-30':legacy['total'],'2026-12-31':[50,9,0],'2027-01-02':[5,4,3]}
+restored.tick(4,'2026-12-31',None)
+assert restored.total==[50,9,0] and len(restored.records())==3
 print('OK')

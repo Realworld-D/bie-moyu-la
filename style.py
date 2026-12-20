@@ -64,7 +64,7 @@ class Pill(tk.Canvas):
         roundbox(self,1,1,w-1,h-1,min(h//2,16),color,plum if self.focus_get()==self else '')
         self.create_text(w/2,h/2,text=self.title,font=self.font,fill='#988c92' if self.disabled else 'white' if self.primary else '#963959')
 
-def header(root):
+def header(root,open_history):
     c=tk.Canvas(root,width=452,height=120,bg=paper,highlightthickness=0)
     c.pack()
     # A smiling fish with a clock hand and two bubbles.
@@ -76,6 +76,8 @@ def header(root):
     dot(c,62,14,3,'#78c9bf');dot(c,69,8,2,'#78c9bf')
     c.create_text(77,28,anchor='w',text='别摸鱼啦',font=face(24),fill=ink)
     star(c,191,20,8,'#ffa53f')
+    history_button=Pill(c,'每日记录',open_history,w=94,h=34)
+    c.create_window(304,29,window=history_button)
     c.create_text(425,30,anchor='e',text='今日记录',font=face(13),fill=muted)
     roundbox(c,16,55,436,117,19,'#fff','#f3dfe3')
     values=[]
