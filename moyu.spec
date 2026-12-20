@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('face.onnx', '.'),('roles','roles'),('poses','poses'),('person.onnx','.'),('LICENSE-PPHumanSeg.txt','.'),('LICENSE-miniaudio.txt','.'),('moyu.ico','.'),('LICENSE-YuNet.txt','.')],
+    datas=[('face.onnx', '.'),('roles','roles'),('voices','voices'),('poses','poses'),('person.onnx','.'),('LICENSE-PPHumanSeg.txt','.'),('LICENSE-miniaudio.txt','.'),('moyu.ico','.'),('LICENSE-YuNet.txt','.')],
     hiddenimports=['_cffi_backend'],
     hookspath=[],
     hooksconfig={},

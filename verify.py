@@ -89,5 +89,14 @@ with patch('winsound.PlaySound',side_effect=RuntimeError('no device')):
 with patch('winsound.PlaySound') as speaker:
     result=play(D,1)
     assert result.wait(2) and result.success
-    speaker.assert_called_once_with(melody(D,1),winsound.SND_MEMORY)
+    speaker.assert_called_once_with(builtin_voice(D,1),winsound.SND_MEMORY)
+    for p in (0,1):
+        for event in (D,A):
+            for prefs,expected in [({},voice_path(event,p).read_bytes()),({event:ELECTRONIC},melody(event,p)),({event:'missing.wav'},builtin_voice(event,p))]:
+                speaker.reset_mock()
+                result=play(event,p,prefs)
+                assert result.wait(2) and result.success
+                speaker.assert_called_once_with(expected,winsound.SND_MEMORY)
+assert len({builtin_voice(e,p) for e in (A,D) for p in (0,1)})==4
+assert builtin_voice(0,1)==melody(0,1)
 print('OK')

@@ -130,8 +130,11 @@ def audio_settings():
         name.pack(anchor='w',pady=4)
         def refresh():
             file=sounds.get(event)
-            title=Path(file).name if file else '内置提示音'
-            if file and not Path(file).is_file():title='文件失效，将使用内置音'
+            if file==ELECTRONIC:title='电子音'
+            elif file:title=Path(file).name if Path(file).is_file() else '文件失效，将使用角色原声'
+            else:
+                call=('Doro Doro！','Doro？') if selected==0 else ('咕咕嘎嘎！','咕嘎？')
+                title='角色原声 · '+call[event==A]
             name.config(text=event+'  ·  '+title[:30])
         def update(file):
             sounds[event]=file
@@ -149,10 +152,11 @@ def audio_settings():
         refresh()
         button(line,'选择音频',choose,True).pack(side='left')
         button(line,'试听',lambda:play(event,choice.get(),sounds)).pack(side='left',padx=6)
-        button(line,'恢复默认',lambda:update('')).pack(side='left')
+        button(line,'角色原声',lambda:update('')).pack(side='left')
+        button(line,'电子音',lambda:update(ELECTRONIC)).pack(side='left',padx=5)
     for event in (D,A):section(event)
     label(dialog,'切换角色后可单独设置。自选音频最多播放 10 秒。',9).pack(anchor='w')
-    label(dialog,'移动或删除音频后将使用内置音。',9).pack(anchor='w')
+    label(dialog,'移动或删除音频后将使用角色原声。',9).pack(anchor='w')
     button(dialog,'完成',dialog.destroy,True).pack(fill='x',pady=6)
 button(f,'设置提示音',audio_settings).pack(side='left',padx=3)
 def apply():
@@ -321,6 +325,10 @@ if test:
     detector().detect(np.zeros((240,320,3),np.uint8))
     assert not Presence().check(np.zeros((240,320,3),np.uint8),1)
     if len(sys.argv)>3:assert decode(sys.argv[3])[:4]==b'RIFF'
+    for p in (0,1):
+        for event in (D,A):
+            with wave.open(str(voice_path(event,p))) as w:
+                assert w.getframerate()==44100 and w.getnframes()>30000
     sound.set(False)
     audio_settings()
     root.update()

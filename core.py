@@ -166,5 +166,19 @@ def melody(event,pet):
             wav.writeframes(struct.pack('<3969h',*samples))
     return b.getvalue()
 
+ELECTRONIC=':tone:'
+def voice_path(event,pet):
+    who='guga' if pet else 'doro'
+    kind='distracted' if event==D else 'away'
+    return Path(__file__).parent/'voices'/f'{who}-{kind}.wav'
+
+def builtin_voice(event,pet):
+    if event in (D,A):
+        try:return voice_path(event,pet).read_bytes()
+        except OSError:pass
+    return melody(event,pet)
+
 def play(event,pet,paths=None):
-    return play_alert(event,pet,paths or {},melody)
+    if paths and paths.get(event)==ELECTRONIC:
+        return play_alert(event,pet,{},melody)
+    return play_alert(event,pet,paths or {},builtin_voice)
