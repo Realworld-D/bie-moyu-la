@@ -23,7 +23,9 @@ Windows 桌宠专注计时器。选择 Doro 或咕嘎后，点击「检测摄像
 - 无人脸时，presence.py 调用 [PP-HumanSeg](https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg) 检测画面中央的人体。人还在时暂按走神处理。person.onnx 对应 2023mar 浮点模型，许可证见 LICENSE-PPHumanSeg.txt。
 - 先选 Doro 或咕嘎，再点「设置提示音」，为该角色分别选择走神和离开的 MP3、WAV、FLAC 或 OGG，可试听，也可以切换到「角色原声」或「电子音」。自选音频只保存路径，每次最多播放 10 秒。缺失时使用默认提示音。解码依赖 miniaudio。
 - 头部朝向仅用于估计专注状态。遮挡、低头看书、光照不足或多人入镜会影响判断。程序按面积最大的人脸计算。
-- 不保存摄像头画面。每日统计和设置保存在 `%LOCALAPPDATA%\MoyuTimer\today.json`。请避免同时运行多个版本。
+- 「录像」「录音」每次打开程序都默认关闭，可独立勾选。监督开始且收到画面后，录像保存摄像头画面（320×240、10 帧/秒、无声 MP4），录音保存系统默认麦克风（单声道 WAV）。同时勾选会生成同名的两个文件。收起预览仍在录制，右键暂停、关摄像头或退出停止录制。重新开启摄像头会按当前勾选项新建文件。演示与设备检测不会录制。
+- 点击「打开文件夹」查看本机 `%LOCALAPPDATA%\MoyuTimer\Recordings`。每 10 分钟分段保存，剩余空间低于 256 MiB 时停止录制。录制文件需自行管理。
+- 每日统计和设置保存在 `%LOCALAPPDATA%\MoyuTimer\today.json`。请避免同时运行多个版本。
 
 ## 开发与打包
 

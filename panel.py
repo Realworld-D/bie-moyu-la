@@ -21,7 +21,7 @@ class Panel:
         Pill(bar,'收起预览',hide,True,w=76,h=30).pack(side='right')
         Pill(bar,'校准正视',lambda:calibrate(False),w=76,h=30).pack(side='left',padx=2)
         Pill(bar,'校准低头',lambda:calibrate(True),w=76,h=30).pack(side='left')
-        self.hint=tk.Label(w,text='本地识别 · 不录像',bg=paper,fg=berry,font=ui_font(12))
+        self.hint=tk.Label(w,text='本地识别 · 仅保存勾选的内容',bg=paper,fg=berry,font=ui_font(12))
         self.hint.pack()
         self.points=deque(maxlen=20)
         self.visible=False

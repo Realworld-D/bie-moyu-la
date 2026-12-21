@@ -6,6 +6,7 @@ from core import *
 from pet import pet
 from style import Pill as button, paper as bg, berry as green, ink, muted, face as ui_font, roundbox, header, roles, timing
 from panel import Panel
+from recording import Recorder
 from history_view import HistoryView
 import numpy as np
 
@@ -16,6 +17,7 @@ font='Microsoft YaHei UI'
 benchmarking='--benchmark' in sys.argv
 test='--test' in sys.argv
 path=Path(os.environ['LOCALAPPDATA'])/'MoyuTimer'/'today.json'
+recorder=Recorder(path.parent/'Recordings')
 try: data=json.loads(path.read_text('utf8')) if not (test or benchmarking) else {}
 except Exception: data={}
 cfg={**defaults,**data.get('cfg',{})}
@@ -137,6 +139,18 @@ def audio_settings():
     label(dialog,'移动或删除音频后将使用角色原声。',9).pack(anchor='w')
     button(dialog,'完成',dialog.destroy,True).pack(fill='x',pady=6)
 button(f,'设置提示音',audio_settings,w=114).pack(side='right')
+video_opt=tk.BooleanVar(value=False)
+audio_opt=tk.BooleanVar(value=False)
+def open_recordings():
+    try:
+        recorder.folder.mkdir(parents=True,exist_ok=True)
+        os.startfile(str(recorder.folder))
+    except OSError:messagebox.showerror('录制文件','无法打开录制文件夹，请检查磁盘权限。')
+record_row=row()
+for title,opt in [('录像',video_opt),('录音',audio_opt)]:
+    tk.Checkbutton(record_row,text=title,variable=opt,bg=bg,activebackground=bg,
+                   selectcolor='white',fg=ink,font=ui_font(14),cursor='hand2').pack(side='left',padx=(0,10))
+button(record_row,'打开文件夹',open_recordings,w=114).pack(side='right')
 camera_row=row()
 scan_cancel=threading.Event()
 devices=[]
@@ -225,7 +239,7 @@ demo_button=button(f,'演示动作与声音',preview,w=160,h=44)
 demo_button.pack(side='left',padx=(0,8))
 start_button=button(f,'开始监督   ›',live,True,w=230,h=44)
 start_button.pack(side='right',fill='x',expand=True)
-label(home,'本地识别，不保存画面    ·    右键桌宠可暂停并返回',9,muted).pack(pady=(3,0))
+label(home,'勾选后监督时录制，收起预览仍录制 · 右键桌宠暂停',9,muted).pack(pady=(3,0))
 label(home,'创作者：@真界realworld',9,green).pack(pady=(0,3))
 controls=tk.Frame(win,bg=key)
 def toggle_preview():
@@ -283,7 +297,11 @@ def power(on):
     playback=None
     nodding=False
     calibration_end=0
-    panel.hint.config(text="本地识别 · 不录像")
+    recorder.close()
+    if recorder.failed:
+        messagebox.showwarning('录制提示','录制已停止。'+recorder.failed)
+        recorder.failed=''
+    panel.hint.config(text="本地识别 · 仅保存勾选的内容")
     if stop is not None:stop.set()
     stop=None
     until=0
@@ -322,6 +340,10 @@ def loop():
             if stop is not None and now-stamp>4 and raw!='摄像头不可用':
                 raw,img,face='摄像头无响应',None,None
                 face=None
+            if img is None:
+                if recorder.active:recorder.close()
+            elif stop is not None:
+                recorder.update(img,video_opt.get(),audio_opt.get(),now)
             raw=calibrated_status(stamp,now,raw,face)
             old_state=timer.state
             event=timer.tick(now,today(),raw if raw in (F,D,A) else None)
@@ -345,6 +367,11 @@ def loop():
             elif playback and timer.alerted:msg=state+' · 提示音已播放'
         c.delete('all')
         pet(c,122,91,cfg['pet'],'已暂停' if raw=='已暂停' else None if judging else state,now)
+        if not demo and (recorder.active or recorder.failed):
+            mode='录像 + 录音' if video_opt.get() and audio_opt.get() else '录像' if video_opt.get() else '录音'
+            text='录制失败' if recorder.failed else '● '+mode+'中'
+            roundbox(c,5,153,115,179,12,'#b5224e')
+            c.create_text(60,166,text=text,font=ui_font(13),fill='white')
         roundbox(c,4,181,240,241 if demo else 263,19,bg,'#f4bbce',2)
         c.create_text(122,198,text=('演示 · ' if demo else '')+msg,fill=green if state==D else '#705890',font=ui_font(15))
         c.create_text(122,222,text='专注 '+clock(timer.total[0])+'    走神 '+clock(timer.total[1]),fill=ink,font=ui_font(13))
@@ -383,6 +410,9 @@ elif test:
     assert not history.winfo_manager() and home.winfo_manager()
     timer.history.clear()
     timer.total=[0.,0.,0.]
+    assert not video_opt.get() and not audio_opt.get()
+    from recording import test_recording
+    test_recording()
     sound.set(False)
     audio_settings()
     root.update()

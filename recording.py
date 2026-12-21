@@ -1,0 +1,125 @@
+"""Local recording, enabled explicitly per application run."""
+import ctypes
+import datetime
+import shutil
+import time
+import wave
+import cv2
+import miniaudio
+
+FPS=10
+SEGMENT=600
+
+def video_path(folder,name):
+    # The Windows OpenCV writer uses narrow paths in some builds.
+    if not str(folder).isascii():
+        buf=ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.kernel32.GetShortPathNameW(str(folder),buf,len(buf)):
+            return buf.value+'\\'+name
+    return str(folder/name)
+
+class Recorder:
+    def __init__(self,folder):
+        self.folder=folder
+        self.input_device=miniaudio.CaptureDevice
+        self.video=self.wav=self.mic=None
+        self.failed=''
+        self.active=False
+        self.audio_error=False
+    def start(self,img,video,audio,now):
+        self.folder.mkdir(parents=True,exist_ok=True)
+        self.check_space(now)
+        tag=datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S_%f')
+        if video:
+            name=tag+'.mp4'
+            self.video=cv2.VideoWriter(video_path(self.folder,name),cv2.CAP_MSMF,
+                cv2.VideoWriter_fourcc(*'H264'),FPS,(img.shape[1],img.shape[0]))
+            if not self.video.isOpened():raise RuntimeError('视频编码器不可用')
+        if audio:
+            self.mic=self.input_device(nchannels=1,sample_rate=44100,buffersize_msec=80)
+            self.wav=wave.open(str(self.folder/(tag+'.wav')),'wb')
+            self.wav.setparams((1,2,44100,0,'NONE','NONE'))
+            self.audio_error=False
+            self.stream=self.samples()
+            next(self.stream)
+            self.mic.start(self.stream)
+        self.frames=0
+        self.start_time=time.monotonic()
+        self.active=True
+    def samples(self):
+        while True:
+            chunk=yield
+            try:self.wav.writeframes(chunk)
+            except (OSError,wave.Error):
+                self.audio_error=True
+                return
+    def check_space(self,now):
+        if shutil.disk_usage(self.folder).free<256*1024*1024:
+            raise RuntimeError('磁盘空间不足')
+        self.check_at=now+3
+    def update(self,img,video,audio,now):
+        if self.failed or not (video or audio):return
+        try:
+            if self.active and now-self.start_time>=SEGMENT:
+                self.close()
+                if self.failed:return
+            if not self.active:self.start(img,video,audio,now)
+            if self.audio_error:raise RuntimeError('录音写入失败')
+            if now>=self.check_at:self.check_space(now)
+            if self.video is not None:
+                target=max(1,int((now-self.start_time)*FPS)+1)
+                if target-self.frames>FPS*4:
+                    self.close()
+                    return
+                while self.frames<target:
+                    self.video.write(img)
+                    self.frames+=1
+        except Exception as exc:
+            self.close()
+            self.failed=str(exc) if type(exc) is RuntimeError else '请检查麦克风权限、编码器和保存位置'
+    def close(self):
+        for attr in ('mic','wav','video'):
+            obj=getattr(self,attr)
+            if obj is None:continue
+            try:
+                if attr=='video':obj.release()
+                else:obj.close()
+            except Exception:self.failed='文件保存异常，请检查录制文件夹'
+            setattr(self,attr,None)
+        self.active=False
+
+def test_recording():
+    """Synthetic AV round trip. Never touches a real microphone or camera."""
+    import tempfile
+    from pathlib import Path
+    import numpy as np
+    class FakeMic:
+        def __init__(self,**kw):pass
+        def start(self,stream):
+            stream.send(bytes(8820))
+        def close(self):pass
+    with tempfile.TemporaryDirectory() as tmp:
+        frame=np.zeros((240,320,3),np.uint8)
+        frame[:,:,1]=150
+        for video,audio in [(False,False),(True,False),(False,True),(True,True)]:
+            folder=Path(tmp)/str(int(video)*2+int(audio))
+            rec=Recorder(folder)
+            rec.input_device=FakeMic
+            rec.update(frame,video,audio,time.monotonic())
+            assert not rec.failed,rec.failed
+            if video:rec.update(frame,video,audio,rec.start_time+1.01)
+            rec.close()
+            assert not rec.active and not rec.failed,rec.failed
+            movies=list(folder.glob('*.mp4'))
+            sounds=list(folder.glob('*.wav'))
+            assert len(movies)==int(video) and len(sounds)==int(audio)
+            if audio:
+                with wave.open(str(sounds[0]),'rb') as f:
+                    assert f.getnframes()==4410
+            if video:
+                reader=cv2.VideoCapture(str(movies[0]),cv2.CAP_MSMF)
+                try:
+                    ok,img=reader.read()
+                    assert ok and img.shape==frame.shape and img[:,:,1].mean()>100
+                finally:reader.release()
+            if video and audio:assert movies[0].stem==sounds[0].stem
