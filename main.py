@@ -6,7 +6,7 @@ from core import *
 from pet import pet
 from style import Pill as button, paper as bg, berry as green, ink, muted, face as ui_font, roundbox, header, roles, timing
 from panel import Panel
-from recording import Recorder
+from recording import Recorder,microphones
 from history_view import HistoryView
 import numpy as np
 
@@ -46,8 +46,8 @@ win.overrideredirect(True)
 win.attributes('-topmost',True)
 key='#010203'
 win.attributes('-transparentcolor',key)
-win.geometry('244x302+%d+%d'%(max(0,root.winfo_screenwidth()-290),max(0,root.winfo_screenheight()-380)))
-c=tk.Canvas(win,width=244,height=302,bg=key,highlightthickness=0,cursor='fleur')
+win.geometry('244x334+%d+%d'%(max(0,root.winfo_screenwidth()-290),max(0,root.winfo_screenheight()-414)))
+c=tk.Canvas(win,width=244,height=334,bg=key,highlightthickness=0,cursor='fleur')
 c.pack()
 def drag(e):win.geometry('+%d+%d'%(max(0,e.x_root-offset[0]),max(0,e.y_root-offset[1])))
 def down(e):
@@ -151,6 +151,24 @@ for title,opt in [('录像',video_opt),('录音',audio_opt)]:
     tk.Checkbutton(record_row,text=title,variable=opt,bg=bg,activebackground=bg,
                    selectcolor='white',fg=ink,font=ui_font(14),cursor='hand2').pack(side='left',padx=(0,10))
 button(record_row,'打开文件夹',open_recordings,w=114).pack(side='right')
+mic_row=tk.Frame(home,bg=bg)
+label(mic_row,'录音输入',10,ink).pack(side='left')
+mic_box=ttk.Combobox(mic_row,state='readonly',width=34,font=ui_font(13,False))
+mic_box.pack(side='right',expand=True,fill='x',padx=(12,0))
+def refresh_mics():
+    try:names=[d['name'] for d in microphones()]
+    except Exception:names=[]
+    choice=mic_box.get() or cfg.get('microphone','')
+    mic_box.config(values=names)
+    default=next((name for name in names if 'C270' in name),names[0] if names else '')
+    mic_box.set(choice if choice in names else default)
+def mic_options(*args):
+    if audio_opt.get():
+        refresh_mics()
+        mic_row.pack(before=camera_row,fill='x',padx=18,pady=3)
+    else:mic_row.pack_forget()
+mic_box.config(postcommand=refresh_mics)
+audio_opt.trace_add('write',mic_options)
 camera_row=row()
 scan_cancel=threading.Event()
 devices=[]
@@ -206,6 +224,11 @@ def apply():
     return True
 def start(preview=False):
     global demo,stop,box,until
+    if not preview and audio_opt.get():
+        if not mic_box.get():
+            messagebox.showwarning('没有麦克风','请连接麦克风后重新选择录音输入。')
+            return
+        recorder.device_name=cfg['microphone']=mic_box.get()
     if not apply():return
     demo=preview
     until=0
@@ -297,12 +320,15 @@ def power(on):
     playback=None
     nodding=False
     calibration_end=0
+    if stop is not None:stop.set()
     recorder.close()
+    if recorder.warning:
+        messagebox.showwarning('录制提示',recorder.warning)
+        recorder.warning=''
     if recorder.failed:
         messagebox.showwarning('录制提示','录制已停止。'+recorder.failed)
         recorder.failed=''
     panel.hint.config(text="本地识别 · 仅保存勾选的内容")
-    if stop is not None:stop.set()
     stop=None
     until=0
     timer.reset()
@@ -370,8 +396,15 @@ def loop():
         if not demo and (recorder.active or recorder.failed):
             mode='录像 + 录音' if video_opt.get() and audio_opt.get() else '录像' if video_opt.get() else '录音'
             text='录制失败' if recorder.failed else '● '+mode+'中'
-            roundbox(c,5,153,115,179,12,'#b5224e')
-            c.create_text(60,166,text=text,font=ui_font(13),fill='white')
+            roundbox(c,15,301,125,327,12,'#b5224e')
+            c.create_text(70,314,text=text,font=ui_font(13),fill='white')
+            if recorder.mic is not None:
+                roundbox(c,130,301,228,327,12,bg)
+                c.create_text(152,314,text='麦克风',font=ui_font(11),fill=ink)
+                level=min(7,round(7*(recorder.peak/32768)**.34))
+                for j in range(7):
+                    x=175+j*7
+                    c.create_rectangle(x,319-j*2,x+4,321,fill='#208578' if j<level else '#e6d5dc',outline='')
         roundbox(c,4,181,240,241 if demo else 263,19,bg,'#f4bbce',2)
         c.create_text(122,198,text=('演示 · ' if demo else '')+msg,fill=green if state==D else '#705890',font=ui_font(15))
         c.create_text(122,222,text='专注 '+clock(timer.total[0])+'    走神 '+clock(timer.total[1]),fill=ink,font=ui_font(13))

@@ -1,5 +1,9 @@
 """Local recording, enabled explicitly per application run."""
 import ctypes
+import os
+import subprocess
+from pathlib import Path
+import numpy as np
 import datetime
 import shutil
 import time
@@ -18,9 +22,29 @@ def video_path(folder,name):
             return buf.value+'\\'+name
     return str(folder/name)
 
+def microphones():
+    return miniaudio.Devices().get_captures()
+
+def mux(video,audio):
+    # Replace only our own silent video, after successful encoding.
+    ffmpeg=Path(r'C:\ffmpeg\bin\ffmpeg.exe')
+    if not ffmpeg.is_file():
+        ffmpeg=shutil.which('ffmpeg.exe')
+    if not ffmpeg:raise RuntimeError('未找到 FFmpeg，音视频已分开保存。')
+    tmp=video.with_suffix('.joining.mp4')
+    subprocess.run([str(ffmpeg),'-nostdin','-n','-v','error','-i',str(video),'-i',str(audio),
+        '-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','128k',
+        '-movflags','+faststart',str(tmp)],check=True,timeout=90,
+        creationflags=subprocess.CREATE_NO_WINDOW,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+    os.replace(tmp,video)
+
 class Recorder:
     def __init__(self,folder):
         self.folder=folder
+        self.device_name=''
+        self.warning=''
+        self.peak=0
+        self.pair=None
         self.input_device=miniaudio.CaptureDevice
         self.video=self.wav=self.mic=None
         self.failed=''
@@ -30,25 +54,34 @@ class Recorder:
         self.folder.mkdir(parents=True,exist_ok=True)
         self.check_space(now)
         tag=datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S_%f')
+        self.peak=0
         if video:
             name=tag+'.mp4'
             self.video=cv2.VideoWriter(video_path(self.folder,name),cv2.CAP_MSMF,
                 cv2.VideoWriter_fourcc(*'H264'),FPS,(img.shape[1],img.shape[0]))
             if not self.video.isOpened():raise RuntimeError('视频编码器不可用')
         if audio:
-            self.mic=self.input_device(nchannels=1,sample_rate=44100,buffersize_msec=80)
+            device_id=None
+            if self.device_name:
+                device_id=next((d['id'] for d in microphones() if d['name']==self.device_name),None)
+                if device_id is None:raise RuntimeError('所选麦克风已断开，请重新选择。')
+            self.mic=self.input_device(device_id=device_id,nchannels=1,sample_rate=44100,buffersize_msec=80)
             self.wav=wave.open(str(self.folder/(tag+'.wav')),'wb')
             self.wav.setparams((1,2,44100,0,'NONE','NONE'))
             self.audio_error=False
             self.stream=self.samples()
             next(self.stream)
             self.mic.start(self.stream)
+            if video:self.pair=(self.folder/name,self.folder/(tag+'.wav'))
         self.frames=0
         self.start_time=time.monotonic()
         self.active=True
     def samples(self):
         while True:
             chunk=yield
+            if chunk:
+                samples=np.frombuffer(chunk,dtype='<i2')
+                self.peak=max(abs(int(samples.min())),abs(int(samples.max())))
             try:self.wav.writeframes(chunk)
             except (OSError,wave.Error):
                 self.audio_error=True
@@ -87,6 +120,11 @@ class Recorder:
             except Exception:self.failed='文件保存异常，请检查录制文件夹'
             setattr(self,attr,None)
         self.active=False
+        if self.pair:
+            pair,self.pair=self.pair,None
+            try:mux(*pair)
+            except (OSError,subprocess.SubprocessError,RuntimeError):
+                self.warning='未能合成有声视频，原始 MP4 和 WAV 已分别保存。'
 
 def test_recording():
     """Synthetic AV round trip. Never touches a real microphone or camera."""
@@ -96,7 +134,7 @@ def test_recording():
     class FakeMic:
         def __init__(self,**kw):pass
         def start(self,stream):
-            stream.send(bytes(8820))
+            stream.send((np.sin(np.arange(4410)*.08)*4000).astype('<i2').tobytes())
         def close(self):pass
     with tempfile.TemporaryDirectory() as tmp:
         frame=np.zeros((240,320,3),np.uint8)
@@ -122,4 +160,7 @@ def test_recording():
                     ok,img=reader.read()
                     assert ok and img.shape==frame.shape and img[:,:,1].mean()>100
                 finally:reader.release()
-            if video and audio:assert movies[0].stem==sounds[0].stem
+            if video and audio:
+                assert movies[0].stem==sounds[0].stem and rec.peak>0
+                if Path(r'C:\ffmpeg\bin\ffmpeg.exe').is_file() or shutil.which('ffmpeg.exe'):
+                    assert not rec.warning and b'mp4a' in movies[0].read_bytes()
