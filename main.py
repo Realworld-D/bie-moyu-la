@@ -6,7 +6,7 @@ from core import *
 from pet import pet
 from style import Pill as button, paper as bg, berry as green, ink, muted, face as ui_font, roundbox, header, roles, timing
 from panel import Panel
-from recording import Recorder,microphones
+from recording import Recorder,microphones,check_folder
 from history_view import HistoryView
 import numpy as np
 
@@ -17,10 +17,10 @@ font='Microsoft YaHei UI'
 benchmarking='--benchmark' in sys.argv
 test='--test' in sys.argv
 path=Path(os.environ['LOCALAPPDATA'])/'MoyuTimer'/'today.json'
-recorder=Recorder(path.parent/'Recordings')
 try: data=json.loads(path.read_text('utf8')) if not (test or benchmarking) else {}
 except Exception: data={}
 cfg={**defaults,**data.get('cfg',{})}
+recorder=Recorder(Path(cfg.get('recording_folder') or path.parent/'Recordings'))
 downs=cfg.setdefault('down_examples',{})
 role_names=['Doro','咕嘎']
 centers=cfg.setdefault('centers',{})
@@ -146,11 +146,25 @@ def open_recordings():
         recorder.folder.mkdir(parents=True,exist_ok=True)
         os.startfile(str(recorder.folder))
     except OSError:messagebox.showerror('录制文件','无法打开录制文件夹，请检查磁盘权限。')
+def change_folder():
+    folder=filedialog.askdirectory(parent=root,title='选择录像和录音的保存文件夹',
+        initialdir=str(recorder.folder if recorder.folder.is_dir() else Path.home()))
+    if not folder:return
+    destination=Path(folder).resolve()
+    try:check_folder(destination)
+    except OSError as exc:
+        messagebox.showerror('无法保存到此目录',str(exc))
+        return
+    cfg['recording_folder']=str(destination)
+    recorder.folder=destination
+    save()
+    messagebox.showinfo('保存位置已更新',f'新录制的文件将保存在\n{destination}\n原有文件不会移动。')
 record_row=row()
 for title,opt in [('录像',video_opt),('录音',audio_opt)]:
     tk.Checkbutton(record_row,text=title,variable=opt,bg=bg,activebackground=bg,
                    selectcolor='white',fg=ink,font=ui_font(14),cursor='hand2').pack(side='left',padx=(0,10))
 button(record_row,'打开文件夹',open_recordings,w=114).pack(side='right')
+button(record_row,'更改路径',change_folder,w=94).pack(side='right',padx=6)
 mic_row=tk.Frame(home,bg=bg)
 label(mic_row,'录音输入',10,ink).pack(side='left')
 mic_box=ttk.Combobox(mic_row,state='readonly',width=34,font=ui_font(13,False))
@@ -224,6 +238,11 @@ def apply():
     return True
 def start(preview=False):
     global demo,stop,box,until
+    if not preview and (video_opt.get() or audio_opt.get()):
+        try:check_folder(recorder.folder)
+        except OSError as exc:
+            messagebox.showerror('请更改录制路径',str(exc))
+            return
     if not preview and audio_opt.get():
         if not mic_box.get():
             messagebox.showwarning('没有麦克风','请连接麦克风后重新选择录音输入。')
