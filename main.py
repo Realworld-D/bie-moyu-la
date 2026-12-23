@@ -8,6 +8,7 @@ from style import Pill as button, paper as bg, berry as green, ink, muted, face 
 from panel import Panel
 from recording import Recorder,microphones,check_folder
 from history_view import HistoryView
+from task_board import TaskBoard
 import numpy as np
 
 def clock(v):
@@ -71,6 +72,7 @@ def settings(e=None):
     root.deiconify()
     root.lift()
 def close():
+    if not board.close():return
     scan_cancel.set()
     settings()
     root.destroy()
@@ -86,7 +88,8 @@ def row():
 home=tk.Frame(root,bg=bg)
 home.pack()
 history=HistoryView(root,home,timer,clock)
-stats=header(home,history.show)
+board=TaskBoard(root,cfg,save)
+stats=header(home,history.show,board)
 choice=tk.IntVar(value=cfg['pet'])
 roles(home,choice,role_names)
 fields=timing(home,cfg)
@@ -439,6 +442,8 @@ if benchmarking:
     loop()
     benchmark.run(sys.modules[__name__])
 elif test:
+    from task_board import test_board
+    test_board(board)
     detector().detect(np.zeros((240,320,3),np.uint8))
     assert not Presence().check(np.zeros((240,320,3),np.uint8),1)
     if len(sys.argv)>3:assert decode(sys.argv[3])[:4]==b'RIFF'
