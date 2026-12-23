@@ -1,5 +1,6 @@
 """Render a Markdown document locally, without executing HTML or fetching resources."""
 import html
+import re
 import webbrowser
 import mistune
 from mistune.plugins.table import table
@@ -9,11 +10,46 @@ from style import face, ink, muted, berry, plum
 
 parse=mistune.create_markdown(renderer='ast',plugins=[table,task_lists,strikethrough])
 
+TASK=re.compile(r'(?m)^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)+(\[[ xX]\](?=\s|$)|[✅☑☐]\ufe0f?)')
+
+def task_offsets(text,tree):
+    # Parse a numbered copy so duplicate labels, quoted lists and code samples
+    # cannot shift the correspondence between rendered boxes and source spans.
+    prefix='TaskSource'
+    while prefix in text:prefix+='Z'
+    spans={}
+    def number(match):
+        token=prefix+str(len(spans))+'Z'
+        spans[token]=match.span(1)
+        return match[0][:-len(match[1])]+token
+    numbered=TASK.sub(number,text)
+    if not spans:return {}
+    def items(nodes):
+        for node in nodes:
+            if node['type'] in ('task_list_item','list_item'):yield node
+            yield from items(node.get('children',[]))
+    original=list(items(tree))
+    marked=list(items(parse(numbered)))
+    if len(original)!=len(marked):return {}
+    result={}
+    for item,copy in zip(original,marked):
+        if not copy['children']:continue
+        block=copy['children'][0]
+        if block['type'] not in ('paragraph','block_text'):continue
+        parts=block.get('children',[])
+        if parts:
+            token=re.match(prefix+r'\d+Z',parts[0].get('raw',''))
+            if token:result[id(item)]=spans[token[0]]
+    return result
+
 def render(view,text):
+    tree=parse(text)
+    offsets=task_offsets(text,tree)
+    view.boxes={}
     view.config(state='normal')
     view.delete('1.0','end')
     for tag in view.tag_names():
-        if tag.startswith('url-'):view.tag_delete(tag)
+        if tag.startswith(('url-','box-')):view.tag_delete(tag)
     for i,size in enumerate((25,20,17,16,15,14),1):
         view.tag_configure(f'h{i}',font=face(size),foreground=ink if i==1 else plum,
                            spacing1=12 if i>1 else 3,spacing3=7)
@@ -44,13 +80,22 @@ def render(view,text):
                 for number,item in enumerate(children,attrs.get('start',1)):
                     checked=item.get('attrs',{}).get('checked')
                     marker=(f'{number}.' if attrs['ordered'] else '•') if checked is None else ('☑' if checked else '☐')
-                    if marker=='•' and item['children']:
+                    span=offsets.get(id(item))
+                    if span and checked is None:
+                        symbol=text[slice(*span)]
                         first=item['children'][0].get('children',[])
-                        if first and first[0].get('raw','').startswith(('✅','☑','☐')):
-                            marker=''
-                            checked=not first[0]['raw'].startswith('☐')
+                        if first and first[0].get('raw','').startswith(symbol):
+                            checked=symbol[0]!='☐'
+                            first[0]['raw']=first[0]['raw'][len(symbol):].lstrip()
+                            marker='☑' if checked else '☐'
+                        else:span=None
                     row=tags+(indent,)+(('done',) if checked else ())
-                    if marker:put(marker+'  ',row+('mark',))
+                    mark=row+('mark',)
+                    if span:
+                        tag=f'box-{span[0]}'
+                        view.boxes[tag]=span
+                        mark+=(tag,)
+                    put(marker+'  ',mark)
                     walk(item['children'],row)
             elif kind in ('paragraph','block_text','heading','table_head','table_row'):
                 line=tags
@@ -78,5 +123,5 @@ def render(view,text):
             elif kind=='linebreak' or raw.lower() in ('<br>','<br/>','<br />'):put('\n',tags)
             elif children:walk(children,tags)
             elif kind!='inline_html':put(html.unescape(raw),tags)
-    walk(parse(text))
+    walk(tree)
     view.config(state='disabled')

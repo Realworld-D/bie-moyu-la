@@ -19,6 +19,9 @@ def read_document(path):
 def save_document(path,original,text):
     data=text.replace('\n','\r\n' if b'\r\n' in original else '\n').encode('utf-8')
     if original.startswith(codecs.BOM_UTF8):data=codecs.BOM_UTF8+data
+    return replace_document(path,original,data)
+
+def replace_document(path,original,data):
     with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
         staging=Path(tmp.name)
     try:
@@ -102,6 +105,8 @@ class TaskBoard:
         self.preview=tk.Text(content,wrap='char',bd=0,highlightthickness=0,padx=20,pady=12,
             bg='white',fg=ink,font=face(15,False),spacing1=3,spacing2=3,spacing3=4,
             selectbackground='#ffd7e2',selectforeground=ink,width=1,height=1,cursor='arrow',state='disabled')
+        self.preview.bind('<Button-1>',self.click_box)
+        self.preview.bind('<Motion>',self.hover_box)
         self.editing=False
         self.switch_view(False)
         self.edge=''
@@ -218,6 +223,54 @@ class TaskBoard:
         current.pack(fill='both',expand=True)
         current.update_idletasks()
         current.yview_moveto(pos)
+
+    def box_at(self,event):
+        if self.locked or self.editing or self.raw is None:return None
+        view=self.preview
+        index=view.index(f'@{event.x},{event.y}')
+        bounds=view.bbox(index)
+        if not bounds:return None
+        x,y,width,height=bounds
+        if x<=event.x<x+width and y<=event.y<y+height:
+            for tag in view.tag_names(index):
+                if tag in view.boxes:return view.boxes[tag]
+
+    def hover_box(self,event):
+        view=self.preview
+        link='link' in view.tag_names(f'@{event.x},{event.y}')
+        view.config(cursor='hand2' if link or self.box_at(event) else 'arrow')
+
+    def click_box(self,event):
+        span=self.box_at(event)
+        if not span:return
+        start,end=span
+        old=self.original[start:end]
+        new={'[ ]':'[x]','[x]':'[ ]','[X]':'[ ]','☐':'☑','☑':'☐','✅':'[ ]'}[old.rstrip('\ufe0f')]
+        if old.startswith('✅') and end<len(self.original) and not self.original[end].isspace():
+            new+=' '
+        text=self.original[:start]+new+self.original[end:]
+        # Map the normalized character offset back to the exact original line
+        # so a single click preserves even mixed CRLF/LF and the UTF-8 BOM.
+        source=self.raw.decode('utf-8')
+        lines=source.split('\n')
+        line=self.original.count('\n',0,start)
+        column=start-self.original.rfind('\n',0,start)-1
+        if line==0 and source.startswith('\ufeff'):column+=1
+        current=lines[line]
+        if current[column:column+len(old)]!=old:return 'break'
+        lines[line]=current[:column]+new+current[column+len(old):]
+        try:
+            self.raw=replace_document(self.path,self.raw,'\n'.join(lines).encode('utf-8'))
+        except (OSError,ValueError) as exc:
+            messagebox.showerror('任务未更新',str(exc),parent=self.win)
+            return 'break'
+        self.original=text
+        self.conflict=False
+        pos=self.preview.yview()[0]
+        render(self.preview,text)
+        self.preview.yview_moveto(pos)
+        self.status.config(text='已保存',fg=muted)
+        return 'break'
 
     def edit_or_save(self):
         if self.locked or self.raw is None:return
@@ -358,6 +411,42 @@ def test_board(board):
         board.pin.invoke()
         board.root.update()
         assert not board.win.attributes('-topmost')
+        sample='~~~\r\n- [ ] 同名\r\n~~~\r\n\r\n- [ ] 同名\r\n  - [x] 同名\r\n- ✅ 完成\r\n'
+        initial=codecs.BOM_UTF8+sample.encode()
+        p.write_bytes(initial)
+        board.reload()
+        board.root.update()
+        view=board.preview
+        assert len(view.boxes)==3
+        def click(n):
+            tag=list(view.boxes)[n]
+            x,y,w,h=view.bbox(view.tag_ranges(tag)[0])
+            for action in ('<ButtonPress-1>','<ButtonRelease-1>'):
+                view.event_generate(action,x=x+w//2,y=y+h//2)
+            board.root.update()
+        board.lock.invoke()
+        click(0)
+        assert p.read_bytes()==initial
+        board.lock.invoke()
+        click(0)
+        assert p.read_bytes()==initial.replace(b'\r\n\r\n- [ ]',b'\r\n\r\n- [x]')
+        click(0)
+        assert p.read_bytes()==initial
+        click(1)
+        assert p.read_bytes()==initial.replace(b'[x]',b'[ ]')
+        click(2)
+        assert p.read_bytes()==initial.replace(b'[x]',b'[ ]').replace('✅'.encode(),b'[ ]')
+        long_list=codecs.BOM_UTF8+b'- [ ] a\n'+b'- [ ] b\r\n'*99
+        p.write_bytes(long_list)
+        board.reload()
+        board.root.update()
+        view.yview_moveto(.5)
+        board.root.update()
+        pos=view.yview()[0]
+        click(52)
+        assert abs(view.yview()[0]-pos)<.01
+        offset=long_list.index(b'- [ ] b')+51*len(b'- [ ] b\r\n')
+        assert p.read_bytes()==long_list[:offset]+long_list[offset:].replace(b'[ ]',b'[x]',1)
         board.close()
         assert board.win is None
         try:save_document(p,b'outdated','overwritten')
