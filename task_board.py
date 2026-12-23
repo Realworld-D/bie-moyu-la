@@ -2,7 +2,7 @@
 import codecs
 import os
 from pathlib import Path
-import re
+from markdown_view import render
 import tempfile
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -76,21 +76,18 @@ class TaskBoard:
         self.lock=Pill(top,'锁定',self.lock_toggle,True,w=68)
         self.lock.pack(side='left',padx=3)
         Pill(top,'×',self.close,w=34).pack(side='right')
-        tools=line()
-        self.pick=Pill(tools,'选择文件',self.choose,w=84,h=30)
-        self.pick.pack(side='right')
-        self.name=tk.Label(tools,bg=paper,fg=ink,font=face(13),anchor='w')
-        self.name.pack(side='left',fill='x',expand=True)
         footer=line()
         footer.pack_configure(side='bottom')
         self.grip=tk.Label(footer,text='◢',fg=muted,bg=paper,font=face(14))
         self.grip.pack(side='right',anchor='s')
         self.grip.bind('<ButtonPress-1>',self.begin)
         self.grip.bind('<B1-Motion>',self.resize)
-        self.save_btn=Pill(footer,'保存',self.save,True,w=68)
+        self.save_btn=Pill(footer,'编辑',self.edit_or_save,True,w=68)
         self.save_btn.pack(side='right',padx=4)
         self.refresh=Pill(footer,'重载',self.reload,w=58)
         self.refresh.pack(side='right')
+        self.pick=Pill(footer,'选择文件',self.choose,w=84)
+        self.pick.pack(side='right',padx=4)
         self.status=tk.Label(footer,bg=paper,fg=muted,font=face(12,False),anchor='w')
         self.status.pack(side='left',fill='x',expand=True)
         content=tk.Frame(w,bg='white',highlightthickness=1,highlightbackground='#f2dce4')
@@ -101,13 +98,17 @@ class TaskBoard:
             padx=14,pady=10,bg='white',fg=ink,font=face(14,False),insertbackground=berry,
             selectbackground='#ffd7e2',selectforeground=ink,spacing1=3,spacing3=4,
             yscrollcommand=scroll.set,width=1,height=1)
-        scroll.config(command=e.yview)
-        e.pack(fill='both',expand=True)
-        e.tag_configure('h1',font=face(21),foreground=berry,spacing3=6)
-        e.tag_configure('h2',font=face(16),foreground=plum,spacing1=7)
-        e.tag_configure('done',foreground='#347967',lmargin2=14)
-        e.tag_configure('item',lmargin2=14)
-        e.tag_configure('bullet',foreground=berry,font=face(15))
+        self.scroll=scroll
+        self.preview=tk.Text(content,wrap='char',bd=0,highlightthickness=0,padx=20,pady=12,
+            bg='white',fg=ink,font=face(15,False),spacing1=3,spacing2=3,spacing3=4,
+            selectbackground='#ffd7e2',selectforeground=ink,width=1,height=1,cursor='arrow',state='disabled')
+        self.editing=False
+        self.switch_view(False)
+        self.edge=''
+        w.bind('<Motion>',self.hover_edge)
+        w.bind('<ButtonPress-1>',self.start_edge)
+        w.bind('<B1-Motion>',self.drag_edge)
+        w.bind('<ButtonRelease-1>',lambda _:setattr(self,'edge',''))
         e.bind('<<Modified>>',self.modified)
         e.bind('<Button-1>',lambda event:e.focus_force())
         w.bind('<Control-s>',lambda event:self.save())
@@ -120,7 +121,7 @@ class TaskBoard:
         self.apply_controls()
         w.deiconify()
         w.lift()
-        e.focus_force()
+        self.preview.focus_force()
         if self.button:self.button.config(text='关闭任务板')
         self.timer=w.after(2000,self.poll)
 
@@ -142,8 +143,35 @@ class TaskBoard:
         a,b,x,y,width,height=self.anchor
         self.win.geometry(f'{max(390,width+e.x_root-a)}x{max(245,height+e.y_root-b)}')
 
+    def edges(self,event):
+        w=self.win
+        if self.locked or event.widget!=w:return ''
+        return ('n' if event.y<6 else 's' if event.y>=w.winfo_height()-6 else '')+(
+                'w' if event.x<8 else 'e' if event.x>=w.winfo_width()-8 else '')
+
+    def hover_edge(self,event):
+        edge=self.edges(event)
+        self.win.config(cursor={'n':'size_ns','s':'size_ns','w':'size_we','e':'size_we',
+            'nw':'size_nw_se','se':'size_nw_se','ne':'size_ne_sw','sw':'size_ne_sw'}.get(edge,'arrow'))
+
+    def start_edge(self,event):
+        self.edge=self.edges(event)
+        if self.edge:self.begin(event)
+
+    def drag_edge(self,event):
+        if self.locked or not self.edge or not self.anchor:return
+        a,b,x,y,width,height=self.anchor
+        dx,dy=event.x_root-a,event.y_root-b
+        right,bottom=x+width,y+height
+        if 'w' in self.edge:x=max(0,min(x+dx,right-390))
+        if 'n' in self.edge:y=max(0,min(y+dy,bottom-245))
+        if 'e' in self.edge:right=max(x+390,right+dx)
+        if 's' in self.edge:bottom=max(y+245,bottom+dy)
+        self.win.geometry(f'{right-x}x{bottom-y}+{x}+{y}')
+
     def apply_controls(self):
         self.anchor=None
+        self.win.attributes('-alpha',.72 if self.locked else 1.0)
         self.win.attributes('-topmost',self.pinned)
         self.pin.config(text='取消置顶' if self.pinned else '置顶')
         self.lock.config(text='解锁' if self.locked else '锁定')
@@ -151,14 +179,13 @@ class TaskBoard:
         self.grip.config(text='' if self.locked else '◢',cursor='arrow' if self.locked else 'size_nw_se')
         self.pick.config(state='disabled' if self.locked else 'normal')
         disabled=self.locked or self.raw is None
-        self.editor.config(state='disabled' if disabled else 'normal')
-        self.save_btn.config(state='disabled' if disabled else 'normal')
+        self.editor.config(state='normal' if self.editing and not disabled else 'disabled')
+        self.save_btn.config(text='保存' if self.editing else '编辑',state='disabled' if disabled else 'normal')
         self.refresh.config(state='disabled' if self.locked else 'normal')
-        self.name.config(text=self.path.name if len(self.path.name)<=28 else self.path.name[:22]+'… .md')
         self.update_status()
 
     def update_status(self):
-        msg='已锁定 · 只读' if self.locked else '可编辑 · Ctrl+S 保存'
+        msg='已锁定 · 只读' if self.locked else ('编辑中 · Ctrl+S' if self.editing else '阅读模式')
         if self.dirty:msg='有未保存的修改'
         if self.conflict:msg='磁盘文件有变化，未覆盖'
         if self.raw is None:msg='无法读取，请选择文件'
@@ -176,29 +203,40 @@ class TaskBoard:
         self.remember()
 
     def lock_toggle(self):
-        if not self.locked and self.dirty and not self.save():return
+        if not self.locked and self.editing and not self.save():return
         self.locked=not self.locked
         self.apply_controls()
         self.remember()
 
-    def highlight(self):
+    def switch_view(self,editing,pos=0):
+        self.editing=editing
+        current,other=(self.editor,self.preview) if editing else (self.preview,self.editor)
+        other.config(yscrollcommand='')
+        other.pack_forget()
+        self.scroll.config(command=current.yview)
+        current.config(yscrollcommand=self.scroll.set)
+        current.pack(fill='both',expand=True)
+        current.update_idletasks()
+        current.yview_moveto(pos)
+
+    def edit_or_save(self):
+        if self.locked or self.raw is None:return
+        if self.editing:return self.save()
         e=self.editor
-        for tag in ('h1','h2','item','bullet','done'):e.tag_remove(tag,'1.0','end')
-        for i,line in enumerate(e.get('1.0','end-1c').split('\n'),1):
-            a,b=f'{i}.0',f'{i}.end'
-            if line.startswith('# '):e.tag_add('h1',a,b)
-            elif re.match(r'^#{2,6}\s',line):e.tag_add('h2',a,b)
-            elif re.match(r'^\s*[-*+]\s',line):
-                if re.match(r'^\s*[-*+]\s+(✅|\[[xX]\])',line):e.tag_add('done',a,b)
-                else:
-                    e.tag_add('item',a,b)
-                    e.tag_add('bullet',a,a+' +1c')
+        e.config(state='normal')
+        e.delete('1.0','end')
+        e.insert('1.0',self.original)
+        e.edit_reset()
+        e.edit_modified(False)
+        self.switch_view(True,self.preview.yview()[0])
+        self.apply_controls()
+        e.mark_set('insert','@0,0')
+        e.focus_force()
 
     def modified(self,event):
-        if not self.win or not self.editor.edit_modified():return
+        if not self.win or not self.editing or not self.editor.edit_modified():return
         self.editor.edit_modified(False)
         self.dirty=self.editor.get('1.0','end-1c')!=self.original
-        self.highlight()
         self.update_status()
 
     def load(self,path,quiet=False):
@@ -206,45 +244,44 @@ class TaskBoard:
         except (OSError,ValueError) as exc:
             if not quiet:messagebox.showerror('读取失败',str(exc),parent=self.win)
             return False
-        e=self.editor
-        pos=e.yview()[0] if self.path==path and self.raw is not None else 0
+        current=self.editor if self.editing else self.preview
+        pos=current.yview()[0] if self.path==path and self.raw is not None else 0
         self.path,self.raw,self.original=path,raw,text
         self.dirty=self.conflict=False
-        e.config(state='normal')
-        e.delete('1.0','end')
-        e.insert('1.0',text)
-        e.edit_reset()
-        e.edit_modified(False)
-        self.highlight()
-        e.yview_moveto(pos)
+        render(self.preview,text)
+        self.switch_view(False,pos)
         self.apply_controls()
         return True
 
     def poll(self):
         try:
             if self.path.read_bytes()!=self.raw:
-                if self.dirty or not self.load(self.path,quiet=True):self.conflict=True
+                if self.editing or not self.load(self.path,quiet=True):self.conflict=True
             else:self.conflict=False
         except OSError:self.conflict=True
         self.update_status()
         self.timer=self.win.after(2000,self.poll)
 
     def save(self):
-        if self.locked or self.raw is None:return False
+        if self.locked or not self.editing or self.raw is None:return False
         text=self.editor.get('1.0','end-1c')
-        if text==self.original:return True
-        try:self.raw=save_document(self.path,self.raw,text)
+        try:
+            if text!=self.original:self.raw=save_document(self.path,self.raw,text)
+            elif self.path.read_bytes()!=self.raw:return self.load(self.path)
         except (OSError,ValueError) as exc:
             messagebox.showerror('保存失败',str(exc),parent=self.win)
             return False
         self.original=text
         self.dirty=self.conflict=False
-        self.update_status()
+        render(self.preview,text)
+        self.switch_view(False,self.editor.yview()[0])
+        self.apply_controls()
+        self.preview.focus_force()
         self.status.config(text='已保存')
         return True
 
     def can_leave(self):
-        if self.editor.get('1.0','end-1c')==self.original:return True
+        if not self.editing or self.editor.get('1.0','end-1c')==self.original:return True
         answer=messagebox.askyesnocancel('任务板','要保存当前文件的修改吗？',parent=self.win)
         return answer is not None and (not answer or self.save())
 
@@ -277,14 +314,29 @@ def test_board(board):
         assert board.win is None
         board.button.invoke()
         board.root.update()
-        assert board.raw==p.read_bytes()
+        assert board.raw==p.read_bytes() and not board.editing
+        assert board.preview.get('1.0','1.end')=='TODO' and board.preview.tag_ranges('h1')
+        assert board.preview.cget('state')=='disabled'
+        height=board.win.winfo_height()
+        event=SimpleNamespace(widget=board.win,x=80,y=height-2,x_root=80,y_root=height)
+        board.start_edge(event)
+        event.y_root+=70
+        board.drag_edge(event)
+        board.root.update()
+        assert board.win.winfo_height()==height+70
+        board.save_btn.invoke()
+        assert board.editing and board.editor.get('1.0','end-1c')==board.original
         board.editor.insert('end-1c','- 任务')
         board.root.update()
         assert board.dirty
+        board.save_btn.invoke()
+        assert not board.editing and '任务' in board.preview.get('1.0','end')
+        board.save_btn.invoke()
         board.lock.invoke()
         board.root.update()
         assert p.read_bytes()==codecs.BOM_UTF8+'# TODO\r\n- ✅ 完成\r\n- 任务'.encode()
         assert board.editor.cget('state')=='disabled' and board.pick.disabled
+        assert not board.editing and 0.7<board.win.attributes('-alpha')<0.74
         pos=board.win.geometry()
         board.editor.insert('1.0','fail')
         event=SimpleNamespace(x_root=40,y_root=40)
@@ -293,7 +345,7 @@ def test_board(board):
         board.move(event)
         board.resize(event)
         board.root.update()
-        assert board.win.geometry()==pos and board.editor.get('1.0','end-1c')==board.original
+        assert board.win.geometry()==pos and board.preview.get('1.0','1.end')=='TODO'
         board.pin.invoke()
         board.root.update()
         assert board.win.attributes('-topmost')
@@ -302,7 +354,7 @@ def test_board(board):
         assert board.win.winfo_ismapped()
         board.root.deiconify()
         board.lock.invoke()
-        assert board.editor.cget('state')=='normal'
+        assert board.win.attributes('-alpha')==1 and not board.editing
         board.pin.invoke()
         board.root.update()
         assert not board.win.attributes('-topmost')

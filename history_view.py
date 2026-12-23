@@ -43,7 +43,7 @@ class HistoryView(tk.Frame):
         self.indicator=c.create_text(226,586,font=face(14),fill=ink)
         self.footer=c.create_text(226,622,font=face(12,False),fill=muted)
         for key,fn in [('<Escape>',self.hide),('<Left>',self.prev.invoke),('<Right>',self.next.invoke)]:
-            root.bind(key,lambda e,action=fn:action() if self.winfo_manager() else None)
+            root.winfo_toplevel().bind(key,lambda e,action=fn:action() if self.winfo_manager() else None)
 
     def show(self):
         self.home.pack_forget()

@@ -40,7 +40,8 @@ root=tk.Tk()
 root.iconbitmap(default=str(Path(__file__).with_name('moyu.ico')))
 root.title('别摸鱼啦')
 root.configure(bg=bg,padx=0,pady=5)
-root.resizable(False,False)
+root.resizable(True,True)
+root.minsize(328,310)
 win=tk.Toplevel(root)
 win.withdraw()
 win.overrideredirect(True)
@@ -85,9 +86,43 @@ def row():
     f=tk.Frame(home,bg=bg)
     f.pack(fill='x',padx=18,pady=3)
     return f
-home=tk.Frame(root,bg=bg)
+viewport=tk.Canvas(root,bg=bg,highlightthickness=0,width=472,height=680)
+viewport.grid(row=0,column=0,sticky='nsew')
+root.rowconfigure(0,weight=1)
+root.columnconfigure(0,weight=1)
+horizontal=ttk.Scrollbar(root,orient='horizontal',command=viewport.xview)
+viewport.config(xscrollcommand=horizontal.set)
+scrollbar=ttk.Scrollbar(root,command=viewport.yview)
+viewport.configure(yscrollcommand=scrollbar.set,yscrollincrement=18)
+pages=tk.Frame(viewport,bg=bg)
+page_id=viewport.create_window(236,0,anchor='n',window=pages)
+def layout_pages(event):
+    height=pages.winfo_reqheight()
+    width=max(pages.winfo_reqwidth(),viewport.winfo_width())
+    viewport.config(scrollregion=(0,0,width,height+16),
+                    height=min(height,root.winfo_screenheight()-110))
+    viewport.coords(page_id,width//2,0)
+    if width>viewport.winfo_width():
+        horizontal.grid(row=1,column=0,sticky='ew')
+    else:
+        horizontal.grid_remove()
+        viewport.xview_moveto(0)
+    if viewport.winfo_height()<height:
+        scrollbar.grid(row=0,column=1,sticky='ns')
+    else:
+        scrollbar.grid_remove()
+        viewport.yview_moveto(0)
+pages.bind('<Configure>',layout_pages)
+viewport.bind('<Configure>',layout_pages)
+def scroll_page(event):
+    if scrollbar.winfo_manager() and not isinstance(event.widget,(ttk.Combobox,tk.Spinbox)):
+        viewport.yview_scroll(-int(event.delta/120)*3,'units')
+root.bind('<MouseWheel>',scroll_page)
+home=tk.Frame(pages,bg=bg)
 home.pack()
-history=HistoryView(root,home,timer,clock)
+history=HistoryView(pages,home,timer,clock)
+for page in (home,history):
+    page.bind('<Map>',lambda _:viewport.yview_moveto(0))
 board=TaskBoard(root,cfg,save)
 stats=header(home,history.show,board)
 choice=tk.IntVar(value=cfg['pet'])
@@ -444,6 +479,16 @@ if benchmarking:
 elif test:
     from task_board import test_board
     test_board(board)
+    root.geometry('380x400')
+    root.update()
+    assert horizontal.winfo_ismapped() and scrollbar.winfo_ismapped()
+    viewport.yview_moveto(1)
+    root.update()
+    assert viewport.yview()[0]>0
+    root.geometry('630x800')
+    root.update()
+    assert not horizontal.winfo_ismapped() and not scrollbar.winfo_ismapped()
+    root.geometry('')
     detector().detect(np.zeros((240,320,3),np.uint8))
     assert not Presence().check(np.zeros((240,320,3),np.uint8),1)
     if len(sys.argv)>3:assert decode(sys.argv[3])[:4]==b'RIFF'
